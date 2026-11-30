@@ -84,7 +84,11 @@
 <form method="post">{{ csrf() }}<input type="hidden" name="action" value="rebuild"><button class="btn btn-secondary">Recalculate from DTR</button></form>
 <form method="post" data-confirm="Submit this summary for approval?">{{ csrf() }}<input type="hidden" name="action" value="submit"><button class="btn">Submit for approval</button></form>{% endif %}
 {% if p.status == 'submitted' and current_user.can('payroll.approve') %}
-<form method="post" data-confirm="Approve this payroll summary? This does not send any payment.">{{ csrf() }}<input type="hidden" name="action" value="approve"><button class="btn" {% if not rules_confirmed %}disabled title="Pay rules not confirmed"{% endif %}>Approve summary</button></form>{% endif %}
+<form method="post" data-confirm="Approve this payroll summary? This does not send any payment.">{{ csrf() }}<input type="hidden" name="action" value="approve"><button class="btn" {% if not rules_confirmed %}disabled title="Pay rules not confirmed"{% endif %}>Approve summary</button></form>
+{% set open_exc = lines|sum(attribute='open_exceptions') %}{% if open_exc and rules_confirmed %}<details class="mt-1"><summary>Approve anyway ({{ open_exc }} open exception{{ 's' if open_exc != 1 }})</summary>
+<form method="post" class="mt-1" data-confirm="Approve with {{ open_exc }} attendance exceptions still open? Those days count as they are now.">{{ csrf() }}<input type="hidden" name="action" value="approve"><input type="hidden" name="override" value="1">
+<label for="ovr">Reason</label><input id="ovr" name="override_reason" required minlength="5" maxlength="300" placeholder="e.g. Missing time-outs checked with the logbook; pay as is">
+<p class="hint">Those days are paid as they are now. The reason is kept in the audit log.</p><button class="btn btn-danger btn-sm">Approve anyway</button></form></details>{% endif %}{% endif %}
 {% if p.status == 'submitted' %}<form method="post">{{ csrf() }}<input type="hidden" name="action" value="return"><button class="btn btn-secondary">Return to draft</button></form>{% endif %}
 {% if p.status in ['draft','submitted'] and current_user.can('payroll.prepare') %}<form method="post" data-confirm="Cancel this period?">{{ csrf() }}<input type="hidden" name="action" value="cancel"><button class="btn btn-danger">Cancel</button></form>{% endif %}
 </div>

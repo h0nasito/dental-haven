@@ -775,6 +775,60 @@ def attendance_import():
     return redirect(url_for("people.attendance", status="exception"))
 
 
+@bp.route("/attendance/bulk-fix", methods=["POST"])
+@require("attendance.manage")
+def attendance_bulk_fix():
+    """Fix many exceptions at once: excuse them, or fill the same missing time-out / time-in, with one reason."""
+    conn = get_db()
+    ids = sorted({i for i in (to_int(x) for x in request.form.getlist("ids")) if i})[:500]
+    action = request.form.get("action")
+    reason = clean(request.form.get("reason"), 300)
+    at = parse_time(request.form.get("time"))
+    back = request.form.get("back") or url_for("people.attendance", status="exception")
+    if not back.startswith("/"):
+        back = url_for("people.attendance", status="exception")
+    if not ids:
+        flash("Tick the records to fix first.", "error")
+        return redirect(back)
+    if action not in ("excuse", "set_out", "set_in"):
+        abort(400)
+    if not reason:
+        flash("A reason is required for every correction.", "error")
+        return redirect(back)
+    if action != "excuse" and not at:
+        flash("Enter the time to fill in.", "error")
+        return redirect(back)
+    done, skipped = 0, 0
+    with conn.transaction():
+        for rid in ids:
+            r = conn.one("SELECT t.*, e.full_name FROM time_records t JOIN employees e ON e.id = t.employee_id WHERE t.id = ?", (rid,))
+            if not r or not g.user.in_branch(r["branch_id"]) or r["status"] != "exception" or conn.one(
+                    "SELECT id FROM payroll_periods WHERE status = 'approved' AND ? BETWEEN start_date AND end_date "
+                    "AND (branch_id IS NULL OR branch_id = ?)", (r["work_date"], r["branch_id"])):
+                skipped += 1
+                continue
+            before = {"time_in": r["time_in"], "time_out": r["time_out"], "status": r["status"]}
+            if action == "excuse":
+                upd = {"status": "excused"}
+            elif action == "set_out" and not r["time_out"] and r["time_in"] and at > r["time_in"]:
+                upd = {"time_out": at, "status": "corrected"}
+            elif action == "set_in" and not r["time_in"] and (not r["time_out"] or at < r["time_out"]):
+                upd = {"time_in": at, "status": "corrected"}
+            else:
+                skipped += 1                       # nothing missing there, or the time doesn't fit that day
+                continue
+            upd.update({"correction_reason": reason, "corrected_by": g.user.id, "corrected_at": now_str()})
+            conn.update("time_records", rid, upd)
+            refresh_record(conn, rid)
+            audit.record("dtr_corrected", "time_record", rid, f"Corrected DTR {r['full_name']} {r['work_date']} (bulk)",
+                         {"before": before, "after": {k: upd.get(k, before[k]) for k in before}, "reason": reason}, r["branch_id"])
+            done += 1
+    flash(f"Fixed {done} record{'s' if done != 1 else ''}." + (f" {skipped} skipped (not an open exception, nothing missing to fill, "
+          "the time doesn't fit, or the date is in an approved payroll)." if skipped else "")
+          + " Recalculate the payroll to update it.", "success" if done else "warning")
+    return redirect(back)
+
+
 @bp.route("/attendance/<int:rec_id>/correct", methods=["GET", "POST"])
 @require("attendance.manage")
 def attendance_correct(rec_id):
@@ -1000,13 +1054,18 @@ def payroll_period(period_id):
             open_exc = conn.scalar("SELECT COALESCE(SUM(open_exceptions),0) FROM payroll_lines WHERE period_id = ?", (period_id,))
             if not rules_confirmed:
                 flash("Can't approve: the clinic's pay rules aren't confirmed yet (System settings). These figures are only an estimate.", "error")
-            elif open_exc:
-                flash(f"Can't approve: {open_exc} attendance exceptions are still unresolved.", "error")
+            elif open_exc and not (request.form.get("override") == "1" and len(clean(request.form.get("override_reason"), 300)) >= 5):
+                flash(f"Can't approve: {open_exc} attendance exceptions are still unresolved. Fix them, or use “Approve anyway” "
+                      "with a reason.", "error")
             elif p["submitted_by"] == g.user.id:
                 flash("A different person must approve than the one who submitted.", "error")
             else:
                 conn.execute("UPDATE payroll_periods SET status='approved', approved_by=?, approved_at=?, rules_confirmed=1 WHERE id=?",
                              (g.user.id, now_str(), period_id))
+                if open_exc:
+                    audit.record("payroll_approved_with_exceptions", "payroll_period", period_id,
+                                 f"Approved with {open_exc} open attendance exceptions: {clean(request.form.get('override_reason'), 300)}",
+                                 {"open_exceptions": open_exc})
                 audit.record("payroll_approved", "payroll_period", period_id, "Approved payroll summary (no payment made)")
                 flash("Payroll summary approved. Payments are still made outside this system.", "success")
         elif action == "cancel" and p["status"] in ("draft", "submitted") and g.user.can("payroll.prepare"):

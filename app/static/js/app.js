@@ -1923,3 +1923,12 @@ document.querySelectorAll('[data-suggest]').forEach(function (input) {
   }
   box.addEventListener('change', sync); sync();
 })();
+
+/* "tick all" for a form whose checkboxes sit elsewhere on the page (form="id" attribute) */
+document.querySelectorAll('[data-tick-all]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var boxes = document.querySelectorAll('input[type=checkbox][form="' + b.dataset.tickAll + '"]');
+    var all = Array.prototype.every.call(boxes, function (x) { return x.checked; });
+    boxes.forEach(function (x) { x.checked = !all; });
+  });
+});

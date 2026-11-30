@@ -16,9 +16,16 @@
 <div class="stat"><div class="label">Lates</div><div class="value">{{ mine.lates }}</div><div class="sub">{{ mine.late_minutes }} min in all</div></div>
 <div class="stat"><div class="label">Overtime</div><div class="value">{{ '%.2f'|format(mine.ot / 60) }} h</div><div class="sub">counted only when approved</div></div></div>
 <p class="hint">Something wrong (forgot to time out, wrong branch)? Tell your supervisor or HR so they can correct it.</p>{% endif %}
+{% if manage and rows|selectattr('status', 'equalto', 'exception')|list %}<form id="bulkfix" method="post" action="{{ url_for('people.attendance_bulk_fix') }}" class="card bulk-fix">{{ csrf() }}
+<input type="hidden" name="back" value="{{ request.full_path }}">
+<h2>Fix ticked exceptions</h2><p class="hint">Tick the exceptions below (or <button type="button" class="linkish" data-tick-all="bulkfix">tick all</button>), then choose what to do. Each one is recorded with the reason.</p>
+<div class="form-grid"><div class="field"><label for="bfa">Action</label><select id="bfa" name="action"><option value="set_out">Fill in missing time-out</option><option value="set_in">Fill in missing time-in</option><option value="excuse">Excuse (count the day as it is)</option></select></div>
+<div class="field"><label for="bft">Time</label><input id="bft" type="time" name="time" value="18:00"><span class="hint">Not needed for Excuse.</span></div>
+<div class="field span-2"><label for="bfr">Reason</label><input id="bfr" name="reason" required maxlength="300" placeholder="e.g. Forgot to time out; checked with the logbook"></div></div>
+<button class="btn btn-secondary btn-sm" data-confirm="Apply this to the ticked records?">Apply to ticked</button></form>{% endif %}
 <div class="card"><div class="table-wrap"><table>
-<thead><tr><th>Date</th>{% if manage %}<th>Employee</th>{% endif %}<th>Branch</th><th>In</th><th>Out</th><th class="num">Hours</th><th class="num">Late</th><th class="num">Overtime</th><th>Status</th><th>Notes</th>{% if manage %}<th></th>{% endif %}</tr></thead><tbody>
-{% for r in rows %}<tr><td>{{ r.work_date|date }}</td>{% if manage %}<td>{{ r.full_name }}</td>{% endif %}<td>{{ r.branch }}</td><td>{{ r.time_in or '—' }}</td><td>{{ r.time_out or '—' }}</td><td class="num">{{ '%.2f'|format(r.minutes / 60) }}</td>
+<thead><tr>{% if manage %}<th><span class="sr-only">Tick</span></th>{% endif %}<th>Date</th>{% if manage %}<th>Employee</th>{% endif %}<th>Branch</th><th>In</th><th>Out</th><th class="num">Hours</th><th class="num">Late</th><th class="num">Overtime</th><th>Status</th><th>Notes</th>{% if manage %}<th></th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr>{% if manage %}<td>{% if r.status == 'exception' %}<input type="checkbox" name="ids" value="{{ r.id }}" form="bulkfix" aria-label="Tick {{ r.full_name }} {{ r.work_date }}">{% endif %}</td>{% endif %}<td>{{ r.work_date|date }}</td>{% if manage %}<td>{{ r.full_name }}</td>{% endif %}<td>{{ r.branch }}</td><td>{{ r.time_in or '—' }}</td><td>{{ r.time_out or '—' }}</td><td class="num">{{ '%.2f'|format(r.minutes / 60) }}</td>
 <td class="num">{% if r.late_minutes %}<span class="text-danger">{{ r.late_minutes }} min</span>{% else %}—{% endif %}</td>
 <td class="num">{% if r.ot_minutes %}{% if r.ot_approved_minutes %}<span class="badge badge-green">{{ r.ot_approved_minutes }} min approved</span>{% else %}<span class="badge badge-amber">{{ r.ot_minutes }} min, not approved</span>{% endif %}{% else %}—{% endif %}
 {% if r.short_lunch %}<br><small class="muted">incl. short lunch</small>{% endif %}
@@ -32,7 +39,7 @@
 <input type="hidden" name="short_lunch" value="{{ 0 if r.short_lunch else 1 }}"><button class="btn btn-ghost btn-sm">{{ 'Remove short lunch' if r.short_lunch else 'Mark short lunch (+30 min)' }}</button></form></details>{% endif %}</td>
 <td>{{ status_badge(r.status) }}{% if r.source == 'import' %} <span class="badge">import</span>{% endif %}{% if r.field_status == 'pending' %}<br><a class="badge badge-amber" href="{{ url_for('timeclock.log', flag='field') }}">Field work: to approve</a>{% elif r.field_status == 'approved' %}<br><span class="badge badge-green">Field work approved</span>{% elif r.field_status == 'declined' %}<br><span class="badge badge-red">Field work declined</span>{% endif %}</td><td><small>{{ r.exception_note }}{% if r.correction_reason %}<br>Correction: {{ r.correction_reason }} ({{ r.corrected_by_name }}){% endif %}</small></td>
 {% if manage %}<td><a class="btn btn-secondary btn-sm" href="{{ url_for('people.attendance_correct', rec_id=r.id) }}">Correct</a></td>{% endif %}</tr>
-{% else %}<tr><td colspan="11">{{ empty('No time records in this range') }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% else %}<tr><td colspan="12">{{ empty('No time records in this range') }}</td></tr>{% endfor %}</tbody></table></div></div>
 {% if warnings %}<div class="card mt-1"><h2>Late warnings</h2><p class="muted">Sent automatically on the 3rd late arrival in a month.</p>
 <ul class="list-plain">{% for w in warnings %}<li><strong>{{ w.full_name }}</strong> · {{ w.month }} · {{ w.late_count }} lates · email: {{ w.email_status }}<br><small class="muted">{{ w.created_at|dt }}</small></li>{% endfor %}</ul></div>{% endif %}
 {% if manage %}

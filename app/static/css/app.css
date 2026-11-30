@@ -1131,3 +1131,5 @@ td .cashier-note { margin-bottom: .3em; }
 .merge-card .keep-tag { display: none; margin-left: .4rem; }
 .merge-card:has(input:checked) .keep-tag { display: inline-block; }
 .merge-name { font-size: 1.1rem; }
+.bulk-fix { margin-bottom: 1rem; }
+.linkish { background: none; border: 0; padding: 0; color: var(--link, #1d4ed8); text-decoration: underline; cursor: pointer; font: inherit; }
