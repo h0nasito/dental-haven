@@ -7,10 +7,11 @@
 <div class="field"><label for="xf">From</label><input id="xf" type="date" name="from" value="{{ start.isoformat() }}"></div>
 <div class="field"><label for="xt">To</label><input id="xt" type="date" name="to" value="{{ end.isoformat() }}"></div>
 <button class="btn btn-secondary">Show</button></form>
-<div class="grid grid-3" style="margin-bottom:1rem">
+<div class="grid grid-4" style="margin-bottom:1rem">
 <div class="stat"><div class="label">Net sales</div><div class="value">{{ sums.net|peso }}</div><div class="sub">{{ sums.n }} sale{{ 's' if sums.n != 1 }} · discount {{ sums.discount|peso }}</div></div>
 <div class="stat"><div class="label">Collected</div><div class="value">{{ collected|peso }}</div></div>
 <div class="stat"><div class="label">Gross profit (est.)</div><div class="value">{{ (sums.net - cost)|peso }}</div><div class="sub">cost of goods {{ cost|peso }}{% if missing_cost %} · {{ missing_cost }} product{{ 's' if missing_cost != 1 }} without a cost{% endif %}</div></div>
+<div class="stat"><div class="label">Given free</div><div class="value">{{ free.qty }} item{{ 's' if free.qty != 1 }}</div><div class="sub">{{ free.n }} time{{ 's' if free.n != 1 }} · cost {{ free.cost|peso }} (included in cost of goods)</div></div>
 </div>
 <div class="grid grid-2">
 <div class="card"><h2>By product</h2><div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Sold</th><th class="num">Amount</th></tr></thead><tbody>

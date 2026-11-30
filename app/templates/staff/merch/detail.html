@@ -5,7 +5,7 @@
 <div class="page-head"><div><a href="{{ url_for('merch.index') }}">← Merchandise</a><h1>{{ s.number }} {% if s.status == 'void' %}<span class="badge badge-red">Voided</span>{% elif balance <= 0 %}<span class="badge badge-green">Paid</span>{% endif %}</h1>
 <p>{{ s.sold_on|date }} · {{ s.branch }} · {{ who }}</p></div>
 <a class="btn btn-secondary btn-sm" href="{{ url_for('merch.receipt', sale_id=s.id) }}" target="_blank">Print receipt</a></div>
-{% if s.status == 'void' %}<p class="notice">Voided: {{ s.void_reason }}</p>{% endif %}
+{% if s.status == 'void' %}<p class="notice">Voided: {{ s.void_reason }}</p>{% endif %}{% if s.free_reason %}<p class="notice">Given for free: {{ s.free_reason }}. Stock was deducted; no payment needed.</p>{% endif %}
 <div class="grid" style="grid-template-columns:minmax(0,3fr) minmax(260px,2fr)">
 <div class="card"><div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
 {% for it in items %}<tr><td>{{ it.description }}{% if it.rx_required %} <span class="badge badge-amber">Rx</span>{% endif %}</td><td class="num">{{ it.qty }} {{ it.unit }}</td><td class="num">{{ it.unit_price_cents|peso }}</td><td class="num">{{ it.amount_cents|peso }}</td></tr>{% endfor %}</tbody>
@@ -25,6 +25,10 @@
 <div class="field"><label for="pm">Paid with</label><select id="pm" name="method">{% for val, lab in pay_opts %}<option value="{{ val }}">{{ lab }}</option>{% endfor %}</select></div>
 <div class="field"><label for="pr">Reference / OR no.</label><input id="pr" name="reference" maxlength="80"></div>
 <button class="btn">Record payment</button></form>{% endif %}</div>
+{% if s.status == 'ok' and (current_user.can('merch.void') or s.created_by == current_user.id) and current_user.branch_ids|length > 1 %}<div class="card"><details><summary>Wrong branch? Change branch</summary>
+<form method="post" action="{{ url_for('merch.change_branch', sale_id=s.id) }}" class="row mt-1">{{ csrf() }}<label class="sr-only" for="mb">Branch</label>
+<select id="mb" name="branch_id" required><option value="">Choose the right branch…</option>{% for b in my_branches if b.id != s.branch_id %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select>
+<button class="btn btn-secondary btn-sm">Move sale</button></form><p class="hint">The items go back into {{ s.branch }}'s stock and come out of the chosen branch's stock. Payments move too. The number and date stay the same.</p></details></div>{% endif %}
 {% if s.status == 'ok' and current_user.can('merch.void') %}<div class="card"><details><summary>Void this sale</summary>
 <form method="post" action="{{ url_for('merch.void', sale_id=s.id) }}" class="mt-1">{{ csrf() }}<p class="hint">Void its payments first. The products go back into stock.</p><label class="sr-only" for="vx">Reason</label><input id="vx" name="reason" placeholder="Reason" required><button class="btn btn-danger btn-sm mt-1">Void sale</button></form></details></div>{% endif %}
 </div></div>

@@ -26,13 +26,15 @@
 </tbody></table></div>
 <button type="button" class="btn btn-ghost btn-sm" data-ms-more>+ Add product</button>
 <p class="hint">Products marked (Rx) need a dentist's prescription. Out-of-stock products can't be chosen: stock them in first.</p>
-<div class="form-grid mt-1">
+<fieldset class="merch-free mt-1"><label class="check"><input type="checkbox" name="free" value="1" data-ms-free {{ 'checked' if v.free }}> <span><strong>Free (no charge)</strong>: give these items for free. The stock is still deducted; no payment is recorded.</span></label>
+<div class="field mt-1" data-ms-free-only {{ 'hidden' if not v.free }}><label for="fr">Reason</label><input id="fr" name="free_reason" value="{{ v.free_reason }}" maxlength="200" placeholder="e.g. Freebie with braces installation"></div></fieldset>
+<div class="form-grid mt-1" data-ms-paid-only {{ 'hidden' if v.free }}>
 <div class="field"><label for="dc">Discount (₱)</label><input id="dc" name="discount" value="{{ v.discount }}" inputmode="decimal"></div>
 <div class="field"><label for="pa">Amount paid (₱)</label><input id="pa" name="pay_amount" inputmode="decimal" placeholder="full amount"><span class="hint">Empty = paid in full. Type 0 if not paid yet.</span></div>
 <div class="field"><label for="pm">Paid with</label><select id="pm" name="pay_method">{% for val, lab in pay_opts %}<option value="{{ val }}">{{ lab }}</option>{% endfor %}</select></div>
 <div class="field"><label for="rf">Reference / OR no.</label><input id="rf" name="reference" maxlength="80"></div>
 </div>
-<details class="pay-box" {{ 'open' if request.form.get('pay_amount_2') }}><summary>+ Split payment (e.g. part cash, part GCash)</summary>
+<details class="pay-box" data-ms-paid-only {{ 'hidden' if v.free }} {{ 'open' if request.form.get('pay_amount_2') }}><summary>+ Split payment (e.g. part cash, part GCash)</summary>
 <div class="form-grid mt-1">
 <div class="field"><label for="pa2">Second amount (₱)</label><input id="pa2" name="pay_amount_2" inputmode="decimal" value="{{ request.form.get('pay_amount_2', '') }}" placeholder="e.g. 50"><span class="hint">With a second amount, an empty first amount is the rest of the total.</span></div>
 <div class="field"><label for="pm2">Paid with</label><select id="pm2" name="pay_method_2">{% for val, lab in pay_opts %}<option value="{{ val }}" {{ 'selected' if request.form.get('pay_method_2') == val or (not request.form.get('pay_method_2') and val == 'gcash') }}>{{ lab }}</option>{% endfor %}</select></div>

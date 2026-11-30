@@ -147,14 +147,14 @@ def new():
         patient = conn.one("SELECT id, first_name, last_name, chart_no FROM patients WHERE id = ?", (pid,))
     prods = products(conn)
     stock = stock_of(conn, branch_id) if branch_id else {}
-    v = {"chart_no": patient["chart_no"] if patient else "", "buyer_name": "", "discount": "", "notes": "",
+    v = {"chart_no": patient["chart_no"] if patient else "", "buyer_name": "", "discount": "", "notes": "", "free": False, "free_reason": "",
          "lines": [{"product_id": None, "qty": "1", "price": ""}]}
     errors = []
     if request.method == "POST":
         f = request.form
         v = {"chart_no": clean(f.get("chart_no"), 40), "buyer_name": clean(f.get("buyer_name"), 120), "discount": f.get("discount") or "",
              "buyer_patient_id": to_int(f.get("buyer_patient_id")),
-             "notes": clean(f.get("notes"), 500), "lines": []}
+             "notes": clean(f.get("notes"), 500), "lines": [], "free": f.get("free") == "1", "free_reason": clean(f.get("free_reason"), 200)}
         pmap = {p["id"]: p for p in products(conn, active_only=False)}
         patient_id = pid
         if not patient_id and v["buyer_patient_id"]:          # picked from the name suggestions
@@ -184,7 +184,7 @@ def new():
             if not qty or qty < 1 or qty > 999:
                 errors.append(f"{pr['name']}: enter the quantity.")
                 continue
-            price = parse_money(raw_p) if raw_p else pr["price_cents"]
+            price = 0 if v["free"] else (parse_money(raw_p) if raw_p else pr["price_cents"])
             if price is None or price < 0:
                 errors.append(f"{pr['name']}: enter the price (no price is set for this product yet).")
                 continue
@@ -199,14 +199,16 @@ def new():
             have = (stock.get(prod_id) or {}).get("qty", 0)
             if n > have:
                 errors.append(f"{pmap[prod_id]['name']}: only {have} in stock at this branch. Stock in first (Merchandise → Stock).")
+        if v["free"] and not v["free_reason"]:
+            errors.append("Free item: write the reason (e.g. freebie with braces installation).")
         subtotal = sum(l["amount_cents"] for l in lines)
-        discount = parse_money(v["discount"]) if v["discount"].strip() else 0
+        discount = 0 if v["free"] else (parse_money(v["discount"]) if v["discount"].strip() else 0)
         if discount is None or discount < 0 or discount > subtotal:
             errors.append("The discount must be between 0 and the total.")
             discount = 0
         total = subtotal - discount
         # mixed payment: a second line (e.g. ₱50 cash + ₱50 GCash); an empty first amount is then the rest of the total
-        raw2 = (f.get("pay_amount_2") or "").strip()
+        raw2 = "" if v["free"] else (f.get("pay_amount_2") or "").strip()
         pay2_amt = parse_money(raw2) if raw2 else 0
         pay2 = parse_pay(f.get("pay_method_2"), conn)
         if pay2_amt is None or pay2_amt < 0:
@@ -214,7 +216,7 @@ def new():
             pay2_amt = 0
         elif pay2_amt and not pay2:
             errors.append("Choose how the second payment was made.")
-        raw_pay = (f.get("pay_amount") or "").strip()
+        raw_pay = "0" if v["free"] else (f.get("pay_amount") or "").strip()
         pay_amt = parse_money(raw_pay) if raw_pay else max(0, total - pay2_amt)
         pay = parse_pay(f.get("pay_method"), conn)
         if pay_amt is None or pay_amt < 0 or pay_amt + pay2_amt > total:
@@ -230,7 +232,8 @@ def new():
                 sid = conn.insert("merch_sales", {"number": number, "branch_id": branch_id, "patient_id": patient_id,
                                                   "buyer_name": "" if patient_id else v["buyer_name"], "sold_on": today().isoformat(),
                                                   "subtotal_cents": subtotal, "discount_cents": discount, "total_cents": total,
-                                                  "notes": v["notes"], "status": "ok", "created_by": g.user.id, "created_at": now_str()})
+                                                  "notes": v["notes"], "status": "ok", "free_reason": v["free_reason"] if v["free"] else "",
+                                                  "created_by": g.user.id, "created_at": now_str()})
                 for ln in lines:
                     conn.insert("merch_sale_items", {"sale_id": sid, **ln})
                     move(conn, ln["product_id"], branch_id, "sale", -ln["qty"], sale_id=sid)
@@ -239,7 +242,11 @@ def new():
                         conn.insert("merch_payments", {"sale_id": sid, "branch_id": branch_id, "amount_cents": amt, "method": pm[0],
                                                        "account": pm[1], "reference": clean(ref, 80), "received_at": now_str(),
                                                        "received_by": g.user.id, "created_at": now_str()})
-            audit.record("merch_sale", "merch_sale", sid, f"Merchandise sale {number}", {"items": len(lines), "total": total}, branch_id)
+            audit.record("merch_sale", "merch_sale", sid, f"Merchandise {'given free' if v['free'] else 'sale'} {number}"
+                         + (f": {v['free_reason']}" if v["free"] else ""), {"items": len(lines), "total": total}, branch_id)
+            if v["free"]:
+                flash(f"{number} saved as free. The stock was deducted; no payment needed.", "success")
+                return redirect(url_for("merch.detail", sale_id=sid))
             flash(f"Sale {number} saved." + (" Payments recorded." if pay_amt and pay2_amt else " Payment recorded." if pay_amt or pay2_amt else ""), "success")
             return redirect(url_for("merch.detail", sale_id=sid))
     return render_template("staff/merch/form.html", v=v, errors=errors, patient=patient, prods=prods, stock=stock,
@@ -257,7 +264,8 @@ def detail(sale_id):
                     "WHERE p.sale_id = ? ORDER BY p.received_at, p.id", (sale_id,))
     paid = sum(p["amount_cents"] for p in pays if p["status"] == "valid")
     return render_template("staff/merch/detail.html", s=s, who=buyer(s), items=items, pays=pays, paid=paid,
-                           balance=s["total_cents"] - paid if s["status"] == "ok" else 0, pay_opts=pay_options(conn), pay_label=pay_label)
+                           balance=s["total_cents"] - paid if s["status"] == "ok" else 0, pay_opts=pay_options(conn), pay_label=pay_label,
+                           my_branches=_branches(conn, list(g.user.branch_ids)))
 
 
 @bp.route("/<int:sale_id>/pay", methods=["POST"])
@@ -297,6 +305,42 @@ def pay_void(sale_id, pay_id):
         conn.execute("UPDATE merch_payments SET status = 'void', void_reason = ? WHERE id = ?", (reason, pay_id))
         audit.record("merch_payment_voided", "merch_sale", sale_id, f"Voided a payment on {s['number']}", {"payment": pay_id, "reason": reason})
         flash("Payment voided.", "success")
+    return redirect(url_for("merch.detail", sale_id=sale_id))
+
+
+@bp.route("/<int:sale_id>/branch", methods=["POST"])
+@require("merch.sell")
+def change_branch(sale_id):
+    """Recorded at the wrong branch: move the sale and its payments to the right one. The items go back into the first
+    branch's stock and come out of the right branch's stock. The sale keeps its number and date."""
+    conn = get_db()
+    s = _load(sale_id)
+    to = to_int(request.form.get("branch_id"))
+    mine = set(g.user.branch_ids)
+    if s["status"] != "ok":
+        abort(404)
+    if not (g.user.can("merch.void") or s["created_by"] == g.user.id):
+        abort(403)                               # staff may fix their own sales; admins any sale
+    if not to or to == s["branch_id"] or to not in mine:
+        flash("Choose the branch where the sale really happened.", "error")
+        return redirect(url_for("merch.detail", sale_id=sale_id))
+    items = conn.all("SELECT product_id, description, SUM(qty) AS qty FROM merch_sale_items WHERE sale_id = ? GROUP BY product_id", (sale_id,))
+    have = stock_of(conn, to)
+    short = [f"{it['description']} (only {(have.get(it['product_id']) or {}).get('qty', 0)} there)" for it in items
+             if (have.get(it["product_id"]) or {}).get("qty", 0) < it["qty"]]
+    if short:
+        flash("Not enough stock at that branch: " + "; ".join(short) + ". Stock it in there first (Merchandise → Stock).", "error")
+        return redirect(url_for("merch.detail", sale_id=sale_id))
+    old_b = conn.one("SELECT name FROM branches WHERE id = ?", (s["branch_id"],))["name"]
+    new_b = conn.one("SELECT name FROM branches WHERE id = ?", (to,))["name"]
+    with conn.transaction(immediate=True):
+        for it in items:
+            move(conn, it["product_id"], s["branch_id"], "branch_fix", it["qty"], sale_id=sale_id, notes=f"Sale moved to {new_b}")
+            move(conn, it["product_id"], to, "sale", -it["qty"], sale_id=sale_id, notes=f"Sale moved from {old_b}")
+        conn.execute("UPDATE merch_sales SET branch_id = ? WHERE id = ?", (to, sale_id))
+        conn.execute("UPDATE merch_payments SET branch_id = ? WHERE sale_id = ?", (to, sale_id))
+    audit.record("merch_sale_branch", "merch_sale", sale_id, f"{s['number']} moved from {old_b} to {new_b}", None, to)
+    flash(f"{s['number']} is now recorded at {new_b}. The stock and payments moved with it.", "success")
     return redirect(url_for("merch.detail", sale_id=sale_id))
 
 
@@ -484,7 +528,10 @@ def report():
     pays = conn.all(f"SELECT method, account, SUM(amount_cents) AS amt, COUNT(*) AS n FROM merch_payments WHERE status = 'valid' "
                     f"AND branch_id IN ({_marks(scope)}) AND substr(received_at, 1, 10) BETWEEN ? AND ? GROUP BY method, account ORDER BY amt DESC", args)
     cost = sum(r["cost"] or 0 for r in by_product)
-    return render_template("staff/merch/report.html", start=start, end=end, sums=sums, by_product=by_product,
+    free = conn.one(f"SELECT COUNT(DISTINCT s.id) AS n, COALESCE(SUM(i.qty), 0) AS qty, "
+                    f"COALESCE(SUM(i.qty * COALESCE(i.unit_cost_cents, 0)), 0) AS cost FROM merch_sales s "
+                    f"JOIN merch_sale_items i ON i.sale_id = s.id WHERE {base} AND s.free_reason != ''", args)
+    return render_template("staff/merch/report.html", free=free, start=start, end=end, sums=sums, by_product=by_product,
                            by_cat=sorted(by_cat.items(), key=lambda x: -x[1]), by_branch=by_branch,
                            pays=[{**dict(p), "label": pay_label(p["method"], p["account"])} for p in pays], collected=sum(p["amt"] for p in pays),
                            cost=cost, missing_cost=sum(1 for r in by_product if r["no_cost"]))

@@ -10,7 +10,7 @@
 <table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr></thead><tbody>
 {% for it in items %}<tr><td>{{ it.description }}</td><td class="num">{{ it.qty }}</td><td class="num">{{ it.unit_price_cents|peso }}</td><td class="num">{{ it.amount_cents|peso }}</td></tr>{% endfor %}</tbody>
 <tfoot>{% if s.discount_cents %}<tr><td colspan="3">Subtotal</td><td class="num">{{ s.subtotal_cents|peso }}</td></tr><tr><td colspan="3">Discount</td><td class="num">−{{ s.discount_cents|peso }}</td></tr>{% endif %}
-<tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>{{ s.total_cents|peso }}</strong></td></tr>
+<tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>{{ s.total_cents|peso }}</strong>{% if s.free_reason %} <small>(free)</small>{% endif %}</td></tr>
 {% for p in pays %}<tr><td colspan="3">Paid {{ p.received_at|date }} · {{ pay_label(p.method, p.account) }}{% if p.reference %} · {{ p.reference }}{% endif %}</td><td class="num">{{ p.amount_cents|peso }}</td></tr>{% endfor %}
 <tr><td colspan="3"><strong>Balance</strong></td><td class="num"><strong>{{ (s.total_cents - paid)|peso }}</strong></td></tr></tfoot></table>
 <div class="signature"><div class="sig-line"></div>Received by</div>

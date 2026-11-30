@@ -1910,3 +1910,16 @@ document.querySelectorAll('[data-suggest]').forEach(function (input) {
   });
 })();
 
+
+/* Merchandise sale: "Free (no charge)" hides the price and payment fields and asks for the reason. */
+(function () {
+  var box = document.querySelector('[data-ms-free]');
+  if (!box) return;
+  var form = box.form;
+  function sync() {
+    form.querySelectorAll('[data-ms-paid-only]').forEach(function (el) { el.hidden = box.checked; });
+    form.querySelectorAll('[data-ms-free-only]').forEach(function (el) { el.hidden = !box.checked; el.querySelector('input').required = box.checked; });
+    form.querySelectorAll('input[name^="price_"]').forEach(function (el) { el.disabled = box.checked; el.placeholder = box.checked ? 'free' : 'from price list'; });
+  }
+  box.addEventListener('change', sync); sync();
+})();

@@ -96,3 +96,47 @@ class TestMerch(Base):
         self.assertIn("be more than the total", a.post("/staff/merch/new", data={
             "branch_id": self.b, "product_0": self.paste, "qty_0": "1", "price_0": "100", "pay_amount": "80", "pay_method": "cash",
             "pay_amount_2": "50", "pay_method_2": "gcash"}).data.decode())
+
+
+class TestMerchFree(Base):
+    setUp = TestMerch.setUp
+    stock = TestMerch.stock
+
+    def test_free_items_deduct_stock_without_payment(self):
+        a = self.login("admin")
+        a.post("/staff/merch/stock", data={"branch_id": self.b, "action": "in", "product_id": self.paste, "qty": "5", "unit_cost": "123"})
+        before = self.stock(self.paste)
+        s = self.login("staff.malolos")
+        page = s.post("/staff/merch/new", data={"branch_id": self.b, "buyer_name": "Walk-in Free", "product_0": self.paste, "qty_0": "2",
+                                                "free": "1", "pay_method": "cash"}).data.decode()
+        self.assertIn("write the reason", page)
+        r = s.post("/staff/merch/new", data={"branch_id": self.b, "buyer_name": "Walk-in Free", "product_0": self.paste, "qty_0": "2",
+                                             "price_0": "250", "free": "1", "free_reason": "Freebie with braces (demo)", "pay_method": "cash"})
+        self.assertEqual(r.status_code, 302)
+        sale = self.q("SELECT * FROM merch_sales ORDER BY id DESC LIMIT 1")
+        self.assertEqual((sale["total_cents"], sale["free_reason"]), (0, "Freebie with braces (demo)"))
+        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM merch_payments WHERE sale_id = ?", (sale["id"],)), 0)
+        self.assertEqual(self.stock(self.paste), before - 2)
+        self.assertIn("Given for free", s.get(f"/staff/merch/{sale['id']}").data.decode())
+        self.assertIn("Given free", a.get("/staff/merch/report?from=2000-01-01").data.decode())
+
+    def test_change_branch_moves_stock_and_payments(self):
+        boc = self.branch("bocaue")
+        a = self.login("admin")
+        for b in (self.b, boc):
+            a.post("/staff/merch/stock", data={"branch_id": b, "action": "in", "product_id": self.paste, "qty": "4", "unit_cost": "123"})
+        a.post("/staff/merch/products", data={"product_id": self.paste, "name": "Toothpaste - sensitive teeth", "category": "Oral care",
+                                              "unit": "tube", "price": "171", "cost": "123", "reorder_level": "0", "active": "1"})
+        mal_before = self.stock(self.paste)
+        boc_before = self.conn.scalar("SELECT qty FROM merch_stock WHERE product_id = ? AND branch_id = ?", (self.paste, boc))
+        a.post("/staff/merch/new", data={"branch_id": self.b, "buyer_name": "Walk-in Branchfix", "product_0": self.paste, "qty_0": "3",
+                                         "pay_method": "cash"})
+        sale = self.q("SELECT * FROM merch_sales ORDER BY id DESC LIMIT 1")
+        self.assertIn("Change branch", a.get(f"/staff/merch/{sale['id']}").data.decode())
+        a.post(f"/staff/merch/{sale['id']}/branch", data={"branch_id": boc})
+        self.assertEqual(self.q("SELECT branch_id FROM merch_sales WHERE id = ?", (sale["id"],))["branch_id"], boc)
+        self.assertEqual(self.q("SELECT branch_id FROM merch_payments WHERE sale_id = ?", (sale["id"],))["branch_id"], boc)
+        self.assertEqual(self.stock(self.paste), mal_before)
+        self.assertEqual(self.conn.scalar("SELECT qty FROM merch_stock WHERE product_id = ? AND branch_id = ?", (self.paste, boc)), boc_before - 3)
+        # another staff member can't move a sale they didn't make
+        self.assertEqual(self.login("staff.malolos").post(f"/staff/merch/{sale['id']}/branch", data={"branch_id": self.b}).status_code, 404)
