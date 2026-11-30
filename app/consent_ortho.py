@@ -6,7 +6,7 @@ The signature lines of the paper form become the on-screen signature block of th
 
 TITLE = "Orthodontic consent and treatment contract"
 
-BODY = """PART 1: CONSENT FOR BEGINNING OF ORTHODONTIC TREATMENT
+BODY_V1 = """PART 1: CONSENT FOR BEGINNING OF ORTHODONTIC TREATMENT
 
 Introduction & Nature of Treatment
 Orthodontics is a branch of dentistry that aims to align the dental arch and achieve a favorable occlusion (bite). Dentistry is not an exact science; while great care and diligence are exercised, no guarantee or assurance is made regarding curative results, specific timelines, or complete satisfaction. Due to individual biological differences, there is always a risk of incomplete results, relapse, retreatment, or worsening of a condition despite proper care.
@@ -97,3 +97,13 @@ Contract Agreement
 I, {patient}, {age}, residing at {address}, have read all the terms and conditions above. I fully understand them and agree to conform to all conditions in this contract.
 
 Dentist: {dentist}"""
+
+
+# Nov 29, 2026 version: adds the "Oral Prophylaxis (Dental Cleaning)" section and the "& Signatures" heading.
+BODY = BODY_V1.replace("""Patient's Discomfort
+""", """Oral Prophylaxis (Dental Cleaning)
+Routine basic cleaning during monthly orthodontic adjustments is provided free of charge. However, as part of standard dental care, a comprehensive oral prophylaxis every six (6) months is required to prevent gum disease, tooth decay, and decalcification, and will be charged separately.
+
+Patient's Discomfort
+""", 1).replace("Contract Agreement\nI, {patient}", "Contract Agreement & Signatures\nI, {patient}", 1)
+PREVIOUS = (BODY_V1,)

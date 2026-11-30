@@ -8,11 +8,14 @@ The orthodontic form uses the clinic's own wording (consent_ortho.py).
 """
 from __future__ import annotations
 
-from .consent_clinic import FORMS as CLINIC_FORMS
-from .consent_ortho import BODY as ORTHO_BODY, TITLE as ORTHO_TITLE
+from .consent_clinic import FORMS as CLINIC_FORMS, PREVIOUS as CLINIC_PREVIOUS
+from .consent_ortho import BODY as ORTHO_BODY, PREVIOUS as ORTHO_PREVIOUS, TITLE as ORTHO_TITLE
 
 # How my first braces draft began (replaced by the clinic's own wording, Nov 2026).
 OLD_ORTHO_START = "I, {patient}, {age}, consent to orthodontic treatment (braces)"
+# Titles of my first drafts: a form still carrying one of them is replaced even if its text was edited.
+OLD_TITLES = ("Consent for orthodontic treatment (braces)", "Consent for tooth extraction / oral surgery",
+              "Consent for root canal, crown, bridge or denture")
 
 # Filled in from the patient's record and the signing screen's dentist.
 AUTO = ("patient", "age", "address", "date", "branch", "dentist")
@@ -64,22 +67,20 @@ def seed_drafts(conn, now: str) -> None:
     """Add the starting drafts once (not approved, so they can't be used until a dentist approves them). The braces form
     is switched to the clinic's own wording if it is still the untouched first draft."""
     if conn.scalar("SELECT COUNT(*) FROM consent_templates"):
-        # The braces form still holding my first draft (edited or not, approved or not) gets the clinic's own wording, as long
-        # as no patient has signed it yet. Its approval is cleared: a dentist approves the clinic's wording again.
-        t = conn.one("SELECT * FROM consent_templates WHERE code = 'ortho'")
-        if t and t["body"] != ORTHO_BODY and t["body"].startswith(OLD_ORTHO_START) \
-                and not conn.scalar("SELECT COUNT(*) FROM patient_consents WHERE template_id = ?", (t["id"],)):
-            conn.execute("UPDATE consent_templates SET title = ?, body = ?, approved_by = NULL, approved_at = NULL, updated_at = ? "
-                         "WHERE id = ?", (ORTHO_TITLE, ORTHO_BODY, now, t["id"]))
-        # The clinic's own forms (Nov 2026): replace my first drafts, add the new ones. A draft a patient already signed is
-        # hidden (its signed copies stay as signed) and the clinic's form is added next to it.
+        # The clinic's own forms (Nov 2026), braces included, and their later versions: they replace my first drafts or an
+        # earlier clinic version (approved or not; approval is cleared
+        # so a dentist approves the clinic's wording), and missing ones are added. A draft that has signed copies (even voided
+        # ones) is hidden instead, so those copies stay exactly as signed, and the clinic's form is added next to it.
         top = conn.scalar("SELECT MAX(sort_order) FROM consent_templates") or 0
-        for code, title, body, old_start in CLINIC_FORMS:
-            t = conn.one("SELECT * FROM consent_templates WHERE code = ?", (code,))
+        for code, title, body, old_start in [("ortho", ORTHO_TITLE, ORTHO_BODY, OLD_ORTHO_START), *CLINIC_FORMS]:
+            t = conn.one("SELECT * FROM consent_templates WHERE code = ? AND active = 1", (code,))
+            if t is None and conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE code = ?", (code,)):
+                continue                      # hidden on purpose by the clinic
             if t is None:
                 top += 1
                 conn.insert("consent_templates", {"code": code, "title": title, "body": body, "sort_order": top, "active": 1, "created_at": now})
-            elif old_start and t["body"].startswith(old_start):
+            elif t["body"] != body and ((old_start and (t["body"].startswith(old_start) or t["title"] in OLD_TITLES))
+                                        or t["body"] in ({"ortho": ORTHO_PREVIOUS, **CLINIC_PREVIOUS}.get(code) or ())):
                 if conn.scalar("SELECT COUNT(*) FROM patient_consents WHERE template_id = ?", (t["id"],)):
                     conn.execute("UPDATE consent_templates SET active = 0, code = ? WHERE id = ?", (f"{code}-old-{t['id']}", t["id"]))
                     conn.insert("consent_templates", {"code": code, "title": title, "body": body, "sort_order": t["sort_order"],

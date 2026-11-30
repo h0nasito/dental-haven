@@ -8,7 +8,7 @@ signature lines (patient / guardian, relationship, dentist, date) become the sig
 AGREE = ("I, {patient}, {age}, residing at {address}, have read all the terms and conditions above. I fully understand them "
          "and agree to conform to all conditions in this contract.")
 
-ENDO = """TREATMENT TO BE DONE: I understand and consent to have endodontic (root canal) treatment performed by the dentist after the procedure, risks, benefits, alternatives, and associated costs have been fully explained to me. This procedure involves removing diseased, inflamed, or infected pulp tissue from inside the tooth, cleaning and shaping the root canals, and sealing the canal space, and may include diagnostic radiographs (X-rays) and local anesthesia.
+ENDO_V1 = """TREATMENT TO BE DONE: I understand and consent to have endodontic (root canal) treatment performed by the dentist after the procedure, risks, benefits, alternatives, and associated costs have been fully explained to me. This procedure involves removing diseased, inflamed, or infected pulp tissue from inside the tooth, cleaning and shaping the root canals, and sealing the canal space, and may include diagnostic radiographs (X-rays) and local anesthesia.
 
 RADIOGRAPHS (X-RAYS): I understand that X-rays or radiographs are necessary before, during, and after treatment as a diagnostic and procedural aid to evaluate root anatomy, canal length, and healing. I acknowledge that diagnostic imaging does not provide a 100% guarantee of all underlying conditions, as dental treatments are subject to unpredictable findings or complications that may require additions or adjustments to the treatment plan, along with my responsibility to pay all agreed costs.
 
@@ -37,6 +37,33 @@ I hereby authorize the attending dentist and dental auxiliaries to proceed with 
 
 PATIENT NAME: {patient}
 TOOTH NUMBER(S): {teeth}"""
+
+# Nov 29, 2026 version: "Final Restoration Requirement & Consequences of Delay".
+ENDO = ENDO_V1.replace(
+    "• Final Restoration Requirement: I understand that after root canal therapy is completed, the tooth becomes more brittle and requires a permanent restoration (such as a core buildup and dental crown) within the recommended timeframe to prevent tooth fracture or reinfection, which involves a separate fee.",
+    "• Final Restoration Requirement & Consequences of Delay: I understand that after root canal therapy is completed, the tooth becomes more brittle and requires a permanent restoration (such as a core buildup and dental crown) within the recommended timeframe to prevent tooth fracture or reinfection, which involves a separate fee. I further understand that if I delay or fail to have the recommended final restoration placed on time, the temporary filling may leak or wear down, which can cause the root canal treatment to fail and require endodontic retreatment or tooth extraction—for which the attending dentist and clinic shall not be held liable.", 1)
+assert ENDO != ENDO_V1
+
+PROPHYLAXIS = """TREATMENT TO BE DONE: I understand and consent to undergo oral prophylaxis (professional dental cleaning, scaling, and polishing) performed by the dentist or licensed dental auxiliary. The nature of the procedure, its expected benefits, potential risks, alternative options, and associated costs have been fully explained to me. I understand that oral prophylaxis involves the removal of plaque, calculus (tartar), and extrinsic stains from the tooth surfaces above and slightly below the gumline.
+
+DIAGNOSTICS & RADIOGRAPHS: I understand that diagnostic aids, such as dental radiographs (x-rays) or periodontal probing, may be necessary prior to or during the procedure to evaluate bone levels, subgingival calculus, and overall oral health. I acknowledge that diagnostic findings may reveal underlying dental or periodontal conditions requiring additional treatments (such as deep scaling and root planing, periodontal therapy, or restorations) that are separate from routine oral prophylaxis and subject to additional agreed-upon costs.
+
+RISKS & POTENTIAL COMPLICATIONS: I understand that while oral prophylaxis is a routine preventive procedure, certain temporary or unavoidable side effects and complications may occur, including:
+• Tooth Sensitivity: Temporary sensitivity to hot, cold, sweet, or pressure stimuli following the removal of heavy tartar deposits that previously insulated the root surfaces.
+• Gum Irritation & Bleeding: Minor bleeding, tenderness, swelling, or soreness of the gums during and for a few days after the procedure, particularly if gingivitis or gum inflammation is present.
+• Exposure of Underlying Conditions: Removal of calculus and plaque may uncover pre-existing tooth decay (cavities), defective restorations, loose fillings/crowns, or tooth mobility that was previously masked by tartar buildup.
+• Gum Recession & Spaces: As inflamed gum tissue heals and swelling subsides, slight gum recession or small spaces ("black triangles") between teeth may become more noticeable.
+• Soft Tissue Trauma: Minor, temporary irritation or abrasion to the lips, tongue, cheeks, or gums from dental instruments, ultrasonic scalers, or polishing tools.
+
+DRUGS, TOPICAL AGENTS & MEDICATIONS: I understand that topical anesthetics, local anesthetics (if required for comfort), desensitizing agents, fluoride treatments, or prescribed antimicrobial rinses/medications may cause allergic or adverse reactions, including redness, swelling of tissues, pain, itching, nausea, or, in rare cases, anaphylactic shock. I confirm that I have disclosed my complete and accurate medical history, including all known allergies, systemic conditions (such as heart conditions, prosthetic joints, or bleeding disorders), and current medications.
+
+PERIODONTAL & FOLLOW-UP CARE: I understand that if moderate to advanced periodontal disease (gum and bone loss) is detected during the examination, routine oral prophylaxis alone may not be sufficient to resolve the condition. Further specialized periodontal treatment or referral to a periodontist may be recommended. I also understand that maintaining oral health requires consistent home care and regular recall visits as advised by my dentist.
+
+NO GUARANTEE OF RESULTS: I understand that dentistry is not an exact science and that no dentist can guarantee specific or permanent results, as long-term outcomes depend heavily on individual oral hygiene, diet, and biological factors.
+
+AUTHORIZATION & FINANCIAL RESPONSIBILITY: I hereby authorize the attending dentist and/or qualified dental auxiliaries to perform the oral prophylaxis procedure as explained to me. I understand that the planned procedure is subject to modification depending on unforeseen clinical findings that may arise during treatment. I acknowledge that regardless of any dental insurance coverage I may have, I am personally responsible for the full payment of all dental fees incurred. I agree to pay any attorney's fees, collection fees, or court costs that may be incurred to satisfy any unpaid obligation to this office. All aspects of the treatment have been properly explained to me, and any untoward circumstances that may arise during the procedure shall not hold the attending dentist liable, as I proceed of my own free will, with full trust and confidence in his/her care.
+
+PATIENT NAME: {patient}"""
 
 RESTORATION = """TREATMENT TO BE DONE: I understand and consent to have tooth restoration (dental filling) treatment performed by the dentist after the procedure, risks, benefits, alternatives, and associated costs have been fully explained to me. This may include diagnostic radiographs (X-rays), local anesthesia, removal of decayed or compromised tooth structure, and placement of restorative material.
 
@@ -238,10 +265,14 @@ In cases of a loose band or bracket, an appointment at our office should be sche
 ORAL SORENESS/DISCOMFORT
 New appliances and adjustments can sometimes cause discomfort or soreness in the lips, teeth, tongue, and cheeks. Warm saltwater rinses, dental wax, and over-the-counter pain relievers may help; however, the dentist should be contacted if pain and discomfort persist."""
 
+# Earlier clinic versions of a form: a form still holding one of them is updated to the latest.
+PREVIOUS = {"rct_prosth": (ENDO_V1,)}
+
 # code, title, body, start of the first draft it replaces (None = new form)
 FORMS = [
     ("extraction", "Informed consent for oral surgery & tooth extraction", EXTRACTION,
      "I, {patient}, {age}, consent to the following procedure by {dentist} at Dental Haven {branch}"),
+    ("prophylaxis", "Oral prophylaxis informed consent", PROPHYLAXIS, None),
     ("restoration", "Treatment informed consent — Tooth restoration (dental filling)", RESTORATION, None),
     ("rct_prosth", "Treatment informed consent — Endodontics (root canal therapy)", ENDO,
      "I, {patient}, {age}, consent to the following treatment by {dentist} at Dental Haven {branch}"),

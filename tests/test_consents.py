@@ -19,7 +19,7 @@ class TestConsentForms(Base):
         return client.post(f"/staff/patients/{self.pid}/consents/new", data=data, follow_redirects=True)
 
     def test_drafts_need_a_dentists_approval(self):
-        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE active = 1"), 10)
+        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE active = 1"), 11)
         self.assertIsNone(self.form["approved_at"])
         r = self.login("reception.malolos")
         before = self.conn.scalar("SELECT COUNT(*) FROM patient_consents")
@@ -98,4 +98,36 @@ class TestConsentForms(Base):
         new = self.q("SELECT * FROM consent_templates WHERE code = 'rct_prosth'")
         self.assertEqual((new["body"], new["approved_at"]), (ENDO, None))
         self.assertIsNotNone(self.q("SELECT id FROM consent_templates WHERE code = 'denture_tryin' AND active = 1"))
-        self.assertEqual(len(FORMS), 8)
+        self.assertEqual(len(FORMS), 9)
+
+    def test_braces_draft_with_a_voided_copy_is_replaced(self):
+        from app.consent import seed_drafts
+        from app.consent_ortho import BODY, TITLE
+        t = self.q("SELECT * FROM consent_templates WHERE code = 'ortho' AND active = 1")
+        self.conn.execute("UPDATE consent_templates SET title = 'Consent for orthodontic treatment (braces)', body = 'Edited draft', "
+                          "approved_at = '2026-11-26 09:00:00' WHERE id = ?", (t["id"],))
+        self.conn.insert("patient_consents", {"patient_id": self.pid, "template_id": t["id"], "title": "old", "body": "old", "signed_by_name": "x",
+                                              "signature_stored": "x.png", "signed_at": "2026-11-26 10:00:00", "status": "void",
+                                              "created_at": "2026-11-26 10:00:00"})
+        seed_drafts(self.conn, "2026-11-27 17:30:00")
+        self.assertEqual(self.q("SELECT active FROM consent_templates WHERE id = ?", (t["id"],))["active"], 0)
+        new = self.q("SELECT * FROM consent_templates WHERE code = 'ortho' AND active = 1")
+        self.assertEqual((new["title"], new["body"], new["approved_at"]), (TITLE, BODY, None))
+        seed_drafts(self.conn, "2026-11-27 17:31:00")       # runs again on the next start: nothing changes
+        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE code = 'ortho'"), 1)
+
+    def test_earlier_clinic_version_is_updated(self):
+        from app.consent import seed_drafts
+        from app.consent_clinic import ENDO, ENDO_V1
+        from app.consent_ortho import BODY, BODY_V1
+        self.assertIn("Oral Prophylaxis (Dental Cleaning)", BODY)
+        self.assertIn("Consequences of Delay", ENDO)
+        for code, v1 in (("ortho", BODY_V1), ("rct_prosth", ENDO_V1)):
+            self.conn.execute("UPDATE consent_templates SET body = ?, approved_at = '2026-11-28 09:00:00' WHERE code = ? AND active = 1", (v1, code))
+        self.conn.execute("UPDATE consent_templates SET body = 'Our own edit' WHERE code = 'prophylaxis'")
+        seed_drafts(self.conn, "2026-11-29 17:00:00")
+        o = self.q("SELECT * FROM consent_templates WHERE code = 'ortho' AND active = 1")
+        e = self.q("SELECT * FROM consent_templates WHERE code = 'rct_prosth' AND active = 1")
+        self.assertEqual((o["body"], o["approved_at"]), (BODY, None))
+        self.assertEqual((e["body"], e["approved_at"]), (ENDO, None))
+        self.assertEqual(self.q("SELECT body FROM consent_templates WHERE code = 'prophylaxis'")["body"], "Our own edit")  # edits are kept
