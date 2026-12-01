@@ -11,6 +11,7 @@
 <div class="field"><label for="pb">Branch / workplace</label><select id="pb" name="primary_branch_id">{% for b in branches %}<option value="{{ b.id }}" {% if not e.lab_id and e.primary_branch_id == b.id %}selected{% endif %}>{{ b.name }}</option>{% endfor %}
 {% if labs %}<optgroup label="Laboratory">{% for l in labs %}<option value="lab:{{ l.id }}" {% if e.lab_id == l.id %}selected{% endif %}>{{ l.name }} (laboratory)</option>{% endfor %}</optgroup>{% endif %}</select>
 <small class="muted">Laboratory staff get their own laboratory payroll.</small></div>
+<div class="field"><label for="bd">Birthday <span class="hint">shown on the clinic calendar (day and month only)</span></label><input id="bd" type="date" name="birth_date" value="{{ e.birth_date or '' }}"></div>
 {{ select('employment_type', 'Type', [('regular','Regular'),('probationary','Probationary'),('associate','Associate dentist'),('part_time','Part-time'),('contractual','Contractual')], e.employment_type) }}
 <label class="check"><input type="checkbox" name="active" value="1" {% if e.active %}checked{% endif %}> Active</label>
 <fieldset class="pay-box"><legend>Work hours <span class="hint">for lates and overtime</span></legend>

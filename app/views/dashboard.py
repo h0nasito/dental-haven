@@ -103,6 +103,12 @@ def home():
         data["lab"] = lab_queue.dashboard(conn, user, labs)
         data["lab_only"] = lab_queue.is_lab_only(conn, user)
         data["lab_names"] = [r["name"] for r in conn.all(f"SELECT name FROM laboratories WHERE id IN ({','.join('?' * len(labs))}) ORDER BY name", labs)]
+    from datetime import timedelta as _td
+    from .clinic_calendar import _scope as cc_scope, items_between
+    _t = today()
+    _cc = items_between(conn, _t, _t + _td(days=6), cc_scope())
+    data["clinic_today"] = _t
+    data["clinic_week"] = [(_t + _td(days=i), _cc[(_t + _td(days=i)).isoformat()]) for i in range(7) if (_t + _td(days=i)).isoformat() in _cc]
     from .labs import _can_access as lab_access, build_reminders
     if lab_access():
         rem = build_reminders(conn)

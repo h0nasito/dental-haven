@@ -1134,3 +1134,21 @@ td .cashier-note { margin-bottom: .3em; }
 .bulk-fix { margin-bottom: 1rem; }
 .linkish { background: none; border: 0; padding: 0; color: var(--link, #1d4ed8); text-decoration: underline; cursor: pointer; font: inherit; }
 .consent-sign .consent-tick { margin-bottom: 0; }
+/* Clinic calendar */
+.cc-head { margin-bottom: .5rem; }
+.cc-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .85rem; color: var(--muted, #667); margin-bottom: .6rem; }
+.cc-month { table-layout: fixed; width: 100%; min-width: 640px; }
+.cc-month th { text-align: center; }
+.cc-month td { vertical-align: top; height: 6.2rem; padding: .3rem; border: 1px solid var(--line); }
+.cc-month .cc-out { background: var(--bg-soft, #f7f8fb); color: var(--muted, #889); }
+.cc-month .cc-today { outline: 2px solid var(--brand, #2563eb); outline-offset: -2px; }
+.cc-month .cc-holiday { background: #fff4f2; }
+.cc-day { font-weight: 700; font-size: .85rem; }
+.cc-item { font-size: .78rem; line-height: 1.25; margin-top: .15rem; padding: .1rem .25rem; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-holiday .cc-item.cc-holiday, .cc-item.cc-holiday { background: #fde2dd; color: #8a1c0c; }
+.cc-item.cc-birthday { background: #fdf0d5; color: #7a4b00; }
+.cc-item.cc-event { background: #e3edff; color: #173b8a; }
+.cc-item.cc-k-closure { background: #ececec; color: #333; }
+.cc-more { font-size: .75rem; color: var(--muted, #667); }
+.cc-list-day { padding: .4rem 0; border-top: 1px solid var(--line); }
+.cc-list-day:first-of-type { border-top: 0; }

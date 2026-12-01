@@ -1,0 +1,17 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import csrf %}
+{% block page_title %}{{ e.title }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><a href="{{ url_for('clinic_cal.index') }}">← Clinic calendar</a><h1>{{ e.title }}</h1></div></div>
+<form class="card" method="post" style="max-width:760px">{{ csrf() }}
+<div class="field"><label for="ct">Title</label><input id="ct" name="title" required maxlength="120" value="{{ e.title }}"></div>
+<div class="form-grid"><div class="field"><label for="ck">Type</label><select id="ck" name="kind">{% for k, l in kinds %}<option value="{{ k }}" {{ 'selected' if e.kind == k }}>{{ l }}</option>{% endfor %}</select></div>
+<div class="field"><label for="cb">Branch</label><select id="cb" name="branch_id"><option value="">All branches</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if e.branch_id == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>
+<div class="field"><label for="cs">Date</label><input id="cs" type="date" name="starts_on" required value="{{ e.starts_on }}"></div>
+<div class="field"><label for="ce">Until</label><input id="ce" type="date" name="ends_on" value="{{ e.ends_on if e.ends_on != e.starts_on }}"></div>
+<div class="field"><label for="c1">From</label><input id="c1" type="time" name="start_time" value="{{ e.start_time or '' }}"></div>
+<div class="field"><label for="c2">To</label><input id="c2" type="time" name="end_time" value="{{ e.end_time or '' }}"></div></div>
+<div class="field"><label for="cn">Notes</label><textarea id="cn" name="notes" rows="3" maxlength="1000">{{ e.notes }}</textarea></div>
+<div class="row" style="justify-content:space-between"><button class="btn btn-danger btn-sm" name="action" value="delete" formnovalidate data-confirm="Remove this from the clinic calendar?">Remove</button><button class="btn btn-primary">Save</button></div>
+</form>
+{% endblock %}

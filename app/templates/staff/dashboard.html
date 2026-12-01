@@ -16,6 +16,8 @@
 </div>
 
 {% if d.lab is defined %}{% set L = d.lab %}{% set lab_names = d.lab_names %}{% include "staff/_lab_dashboard.html" %}{% endif %}
+{% if d.clinic_week %}<section class="card cc-week" aria-label="Clinic calendar this week"><div class="card-head"><h2>📅 This week</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('clinic_cal.index') }}">Clinic calendar →</a></div>
+<ul class="list-plain">{% for day, its in d.clinic_week %}{% for i in its %}<li><strong>{{ 'Today' if day == d.clinic_today else ('Tomorrow' if (day - d.clinic_today).days == 1 else day.strftime('%a %b %d')) }}</strong> · {{ i.icon }} {{ i.title }}{% if i.type == 'birthday' %} <small class="muted">birthday</small>{% elif i.time %} <small class="muted">{{ i.time }}</small>{% endif %}</li>{% endfor %}{% endfor %}</ul></section>{% endif %}
 {% if d.lab_reminders %}{% set reminders = d.lab_reminders %}{% set rem_link = True %}{% include "staff/labs/_reminders.html" %}{% endif %}
 {% include "staff/announce/_style.html" %}
 <div class="grid grid-2" style="margin-bottom:1rem">

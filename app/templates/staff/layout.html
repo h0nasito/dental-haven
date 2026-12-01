@@ -43,6 +43,7 @@
       {{ nav('dash.home', 'Dashboard') }}
       {% if current_user.is_super_admin or current_user.can('reports.sales') %}{{ nav('dash.overview', 'Clinic & lab overview', 'dash.overview') }}{% endif %}
       {% if current_user.can('attendance.clock') %}{{ nav('timeclock.clock', '⏱ Time in / out', 'timeclock.clock') }}{% endif %}
+      {{ nav('clinic_cal.index', '📅 Clinic calendar', 'clinic_cal.') }}
       {{ nav('announce.index', 'Announcements & duty', 'announce.') }}
       {{ nav('chat.index', 'Group chat', 'chat.', nav_counts.get('chat')) }}
       {% if nav_lab_queue or current_user.can('bookings.manage') or current_user.can('bookings.view') or current_user.can('leads.view') or current_user.can('followups.view') %}

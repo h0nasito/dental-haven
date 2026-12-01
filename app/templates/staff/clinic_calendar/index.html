@@ -1,0 +1,38 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import csrf %}
+{% block page_title %}Clinic calendar{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Clinic calendar</h1><p class="muted mb-0">Clinic events, holidays and staff &amp; dentist birthdays. For the team only: patient appointments are in the Calendar under Scheduling.</p></div>
+<div class="row">{% if can_holidays %}<a class="btn btn-ghost btn-sm" href="{{ url_for('people.holidays', year=first.year) }}">Holidays</a><a class="btn btn-ghost btn-sm" href="{{ url_for('people.employees') }}">Birthdays (employee records)</a>{% endif %}</div></div>
+
+<div class="card"><div class="row between cc-head">
+<a class="btn btn-ghost btn-sm" href="{{ url_for('clinic_cal.index', y=prev.year, m=prev.month) }}" aria-label="Previous month">←</a>
+<h2 class="mb-0">{{ first.strftime('%B %Y') }}</h2>
+<span class="row"><a class="btn btn-ghost btn-sm" href="{{ url_for('clinic_cal.index') }}">Today</a><a class="btn btn-ghost btn-sm" href="{{ url_for('clinic_cal.index', y=nxt.year, m=nxt.month) }}" aria-label="Next month">→</a></span></div>
+<div class="cc-legend"><span>🇵🇭 Holiday</span><span>🎂 Birthday</span><span>📌 Event</span><span>🗣 Meeting</span><span>🎓 Training</span><span>⛔ Clinic closed</span><span>🎉 Outing</span></div>
+<div class="table-wrap"><table class="cc-month"><thead><tr>{% for d in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] %}<th>{{ d }}</th>{% endfor %}</tr></thead><tbody>
+{% for week in weeks %}<tr>{% for d in week %}{% set its = items.get(d.isoformat(), []) %}
+<td class="{{ 'cc-out' if d.month != first.month }} {{ 'cc-today' if d == today }} {{ 'cc-holiday' if its|selectattr('type','equalto','holiday')|list }}"><div class="cc-day">{{ d.day }}</div>
+{% for i in its[:4] %}<div class="cc-item cc-{{ i.type }} cc-k-{{ i.kind or '' }}" title="{{ i.title }}{% if i.sub %} · {{ i.sub }}{% endif %}">{{ i.icon }} {% if i.time %}<small>{{ i.time }}</small> {% endif %}{{ i.title }}</div>{% endfor %}
+{% if its|length > 4 %}<div class="cc-more">+{{ its|length - 4 }} more</div>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="grid grid-2">
+<div class="card"><h2>This month</h2>
+{% for d, its in month_items %}<div class="cc-list-day"><strong>{{ d.strftime('%a, %b %d') }}</strong>{% if d == today %} <span class="badge badge-blue">Today</span>{% endif %}
+<ul class="list-plain">{% for i in its %}<li>{{ i.icon }} {% if i.type == 'event' and can_manage %}<a href="{{ url_for('clinic_cal.event_edit', event_id=i.id) }}">{{ i.title }}</a>{% else %}{{ i.title }}{% endif %}
+{% if i.time %}<small class="muted"> · {{ i.time }}</small>{% endif %}{% if i.type == 'birthday' %}<small class="muted"> · birthday{% if i.sub %} · {{ i.sub }}{% endif %}</small>{% elif i.type == 'holiday' %}<small class="muted"> · {{ i.sub }}</small>{% else %}<small class="muted"> · {{ i.branch }}</small>{% if i.sub %}<br><small>{{ i.sub }}</small>{% endif %}{% endif %}</li>{% endfor %}</ul></div>
+{% else %}<p class="muted">Nothing this month yet.</p>{% endfor %}</div>
+{% if can_manage %}<form class="card" method="post" action="{{ url_for('clinic_cal.event_add') }}">{{ csrf() }}<h2>Add to the clinic calendar</h2>
+<div class="field"><label for="ct">Title</label><input id="ct" name="title" required maxlength="120" placeholder="e.g. Staff meeting, Christmas party, Infection control seminar"></div>
+<div class="form-grid"><div class="field"><label for="ck">Type</label><select id="ck" name="kind">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+<div class="field"><label for="cb">Branch</label><select id="cb" name="branch_id"><option value="">All branches</option>{% for b in branches %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></div>
+<div class="field"><label for="cs">Date</label><input id="cs" type="date" name="starts_on" required value="{{ today.isoformat() }}"></div>
+<div class="field"><label for="ce">Until <span class="hint">for several days</span></label><input id="ce" type="date" name="ends_on"></div>
+<div class="field"><label for="c1">From <span class="hint">optional</span></label><input id="c1" type="time" name="start_time"></div>
+<div class="field"><label for="c2">To <span class="hint">optional</span></label><input id="c2" type="time" name="end_time"></div></div>
+<div class="field"><label for="cn">Notes <span class="hint">optional</span></label><textarea id="cn" name="notes" rows="2" maxlength="1000" placeholder="Venue, what to bring, who should attend"></textarea></div>
+<p class="hint">“Clinic closed” is a note for the team only. Holidays that affect pay are added on the Holidays page.</p>
+<button class="btn btn-primary">Add</button></form>{% endif %}
+</div>
+{% endblock %}

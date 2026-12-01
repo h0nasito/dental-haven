@@ -60,6 +60,7 @@ CATALOG: list[Perm] = [
     Perm("calendar.birthdays", "View Birthdays", "Calendar"),
     Perm("followups.view", "View Follow-ups", "Calendar"),
     Perm("calendar.events", "View Events/Schedules (dentist schedules)", "Calendar"),
+    Perm("clinic_calendar.manage", "Add and edit clinic events (clinic calendar)", "Calendar"),
     Perm("bookings.view", "View Online Bookings", "Calendar"),
     # Appointments (booking workflow)
     Perm("appointments.manage", "Book, confirm, reschedule and cancel appointments", "Appointments"),

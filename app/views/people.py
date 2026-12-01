@@ -530,6 +530,9 @@ def employee(emp_id):
                    "primary_branch_id": branch_id, "lab_id": lab_id, "active": 1 if request.form.get("active") else 0,
                    "ot_eligible": 1 if request.form.get("ot_eligible") else 0, "work_start": ws, "work_end": we,
                    "holiday_pay": 1 if request.form.get("holiday_pay") else 0}
+            if "birth_date" in request.form:
+                bd = parse_date(request.form.get("birth_date"))
+                upd["birth_date"] = bd.isoformat() if bd and bd < today() else None
             if g.user.can("compensation.manage"):
                 upd["fixed_pay"] = 1 if request.form.get("fixed_pay") else 0
             conn.update("employees", emp_id, upd)
