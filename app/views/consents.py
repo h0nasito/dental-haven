@@ -69,7 +69,8 @@ def new(patient_id):
     errors = []
     if request.method == "POST":
         f = request.form
-        v = {"dentist_id": f.get("dentist_id", type=int), **{k: clean(f.get(k), 600 if k == "procedure" else 160) for k in STAFF_FIELDS},
+        v = {"dentist_id": f.get("dentist_id", type=int), **{k: ("1" if f.get(k) else "") if k.startswith("x_") else clean(f.get(k), 600 if k == "procedure" else 160)
+                for k in STAFF_FIELDS},
              "signed_by_name": clean(f.get("signed_by_name"), 150), "signed_by_relation": clean(f.get("signed_by_relation"), 60),
              "understood": f.get("understood") == "1"}
         if not any(d["id"] == v["dentist_id"] for d in choices):
@@ -82,7 +83,7 @@ def new(patient_id):
             errors.append("Write the name of the person signing.")
         if minor and not v["signed_by_relation"]:
             errors.append("The patient is under 18: a parent or guardian signs. Write their relationship to the patient.")
-        if not v["understood"]:
+        if not v["understood"] and not v.get("x_nosign"):
             errors.append("The patient (or guardian) must tick that they read and understood the form.")
         if not (f.get("signature") or "").strip():
             errors.append("The patient (or guardian) must sign.")
@@ -114,7 +115,9 @@ def _live_preview(body, values):
     out = str(escape(body))
     for k in PLACEHOLDERS:
         val = values.get(k) or ""
-        if k not in AUTO or k == "dentist":
+        if k.startswith("x_"):
+            out = out.replace("{" + k + "}", f'<span data-fill="{k}" data-tick class="consent-fill">{"☑" if val else "☐"}</span>')
+        elif k not in AUTO or k == "dentist":
             out = out.replace("{" + k + "}", f'<span data-fill="{k}" class="consent-fill">{escape(val) or "…"}</span>')
         else:
             out = out.replace("{" + k + "}", str(escape(val or "—")))
@@ -123,7 +126,7 @@ def _live_preview(body, values):
 
 def _values(p, age, branch, dentist_name, v):
     return {"patient": f"{p['first_name']} {p['last_name']}", "age": f"{age} years old" if age is not None else "of legal age",
-            "address": p["address"] or "",
+            "address": p["address"] or "", "sex": (p["sex"] or "").replace("_", " ").title(),
             "date": today().strftime("%B %d, %Y"), "branch": branch["name"] if branch else "", "dentist": dentist_name,
             **{k: v.get(k) for k in STAFF_FIELDS}}
 

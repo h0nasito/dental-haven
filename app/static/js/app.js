@@ -1902,6 +1902,10 @@ document.querySelectorAll('[data-suggest]').forEach(function (input) {
   var d = form.querySelector('#dentist_id');
   if (d) d.addEventListener('change', function () { put('dentist', d.value ? d.options[d.selectedIndex].text : ''); });
   form.querySelectorAll('[data-fill-input]').forEach(function (el) {
+    if (el.type === 'checkbox') {
+      el.addEventListener('change', function () { form.querySelectorAll('[data-fill="' + el.dataset.fillInput + '"]').forEach(function (s) { s.textContent = el.checked ? '☑' : '☐'; }); });
+      return;
+    }
     el.addEventListener('input', function () { put(el.dataset.fillInput, el.value.trim()); });
   });
   form.addEventListener('submit', function (e) {
@@ -1932,3 +1936,15 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     boxes.forEach(function (x) { x.checked = !all; });
   });
 });
+/* Consent forms with tick boxes: a "Details" box shows only when its tick box is ticked. */
+(function () {
+  var form = document.querySelector('form.consent-sign');
+  if (!form) return;
+  form.querySelectorAll('input[name^="d_"]').forEach(function (d) {
+    var box = form.querySelector('input[type=checkbox][name="x_' + d.name.slice(2) + '"]');
+    if (!box) return;
+    var field = d.closest('.field');
+    function sync() { field.hidden = !box.checked && !d.value; }
+    box.addEventListener('change', sync); sync();
+  });
+})();

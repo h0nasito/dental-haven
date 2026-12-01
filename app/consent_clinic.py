@@ -265,6 +265,81 @@ In cases of a loose band or bracket, an appointment at our office should be sche
 ORAL SORENESS/DISCOMFORT
 New appliances and adjustments can sometimes cause discomfort or soreness in the lips, teeth, tongue, and cheeks. Warm saltwater rinses, dental wax, and over-the-counter pain relievers may help; however, the dentist should be contacted if pain and discomfort persist."""
 
+TMJ = """TREATMENT TO BE DONE: I understand and consent to undergo diagnostic evaluation and treatment for Temporomandibular Joint Disorder (TMD/TMJ) and/or myofascial pain dysfunction performed by the dentist. The nature of my condition, the recommended treatment plan, expected benefits, potential risks, alternative treatment options, and associated costs have been fully explained to me. Depending on my clinical diagnosis, treatment may include, but is not limited to, occlusal splint/nightguard therapy, physical therapy/jaw exercises, bite adjustment (occlusal equilibration), pharmacotherapy, or trigger point therapy.
+
+DIAGNOSTICS & IMAGING: I understand that diagnostic aids—such as dental radiographs (x-rays), panoramic films, Cone Beam Computed Tomography (CBCT), Magnetic Resonance Imaging (MRI), dental impressions/scans, and muscle/joint palpation—may be necessary to establish a tentative diagnosis and formulate a treatment plan. I acknowledge that TMJ disorders are multifactorial and complex, and diagnostic imaging does not provide a 100% assurance of treatment accuracy, as clinical findings may evolve and require additions or modifications to my treatment plan at my agreed financial responsibility.
+
+ALTERNATIVE TREATMENTS: I understand that alternatives to active dental TMJ intervention exist, including no treatment (observation), self-care measures (soft diet, warm/cold compresses, stress management), physical therapy, chiropractic or osteopathic care, behavioral therapy, or referral to an oral and maxillofacial surgeon or pain specialist for surgical or advanced interventions. I understand the risks and benefits of these alternatives prior to authorizing the proposed treatment.
+
+RISKS & POTENTIAL COMPLICATIONS: I understand that while TMJ therapy is aimed at relieving pain and restoring jaw function, certain side effects, limitations, or complications may occur, including:
+• Temporary Increase in Symptoms: Initial soreness, stiffness, or temporary worsening of jaw joint pain, muscle fatigue, or headaches as muscles and joints adapt to new positioning or appliance therapy.
+• Changes in Bite (Occlusion): Wearing an occlusal splint or undergoing bite therapy may cause temporary or permanent changes in how the upper and lower teeth meet, which could subsequently require orthodontic treatment, restorative dental work, or occlusal adjustment to stabilize the bite.
+• Appliance-Related Issues: Oral appliances (splints/nightguards) may cause increased salivation, dry mouth, speech alteration, gagging, gum irritation, or excessive wear/breakage due to heavy clenching or grinding (bruxism).
+• Persistent or Recurrent Symptoms: Clicking, popping, locking of the jaw, limited mouth opening, ear symptoms (ringing/fullness), or chronic pain may persist, recur, or worsen despite full compliance with treatment.
+• Tooth Sensitivity or Mobility: Adjustments to tooth surfaces or forces exerted by oral appliances may cause temporary tooth sensitivity or minor tooth movement.
+
+OCCLUSAL APPLIANCES (SPLINTS/NIGHTGUARDS) & FOLLOW-UP: If an oral appliance is prescribed, I understand that it is my responsibility to wear it strictly as instructed, maintain proper oral and appliance hygiene, and return for all scheduled adjustment and monitoring appointments. Failure to attend follow-up visits or delays in appliance delivery/adjustment may result in poor fit, unwanted tooth movement, or worsening symptoms, and any remakes or repairs required due to my delay or improper care will incur additional charges.
+
+DRUGS & MEDICATIONS: I understand that muscle relaxants, analgesics, anti-inflammatory drugs, corticosteroids, local anesthetics, or other prescribed medications may cause side effects (such as drowsiness, dizziness, or gastrointestinal upset) or allergic reactions, including redness, tissue swelling, pain, itching, vomiting, and/or anaphylactic shock.
+
+NO GUARANTEE OF RESULTS: I understand that dentistry and TMJ therapy are not exact sciences and that no dentist can guarantee complete elimination of pain, joint noises, or permanent cure, as outcomes depend heavily on individual anatomy, stress levels, parafunctional habits, and patient compliance. I understand that referral to a medical or dental specialist may be necessary if symptoms do not respond to conservative therapy.
+
+PAYMENT TERMS & FINANCIAL RESPONSIBILITY: I understand and agree to the following payment schedule and financial obligations for my TMJ treatment:
+• Initial Downpayment (50%): A downpayment equivalent to fifty percent (50%) of the total agreed treatment cost is required upon commencement of treatment / taking of impressions or scans prior to appliance fabrication.
+• Full Balance Upon Installation (50%): The remaining fifty percent (50%) balance must be paid in full upon the delivery and installation of the oral appliance/splint.
+• Additional Costs & Collections: I acknowledge that regardless of any dental or medical insurance coverage I may have, I am personally responsible for full payment of all fees incurred, including any separate charges for diagnostic imaging, remakes due to delayed appointments, or additional procedures. I agree to pay any attorney's fees, collection fees, or court costs that may be incurred to satisfy any unpaid obligation to this office.
+
+AUTHORIZATION: I hereby authorize the attending dentist and/or qualified dental auxiliaries to perform the TMJ treatments as explained to me. I understand that treatment plans are subject to modification depending on undiagnosable or evolving clinical circumstances that may arise during care. All treatment aspects have been properly explained to me, and any untoward circumstances that may arise during the procedure shall not hold the attending dentist liable, as I proceed of my own free will, with full trust and confidence in his/her care.
+
+PATIENT NAME: {patient}"""
+
+# Tick boxes ({x_…}) and their details ({d_…}) are filled in by the staff on the signing screen.
+REFUSAL = """Patient Name: {patient} | Age / Sex: {age} / {sex} | Date: {date}
+Address: {address}
+
+1. Recommended Diagnostic / Dental Treatment Refused
+I acknowledge that Dr. {dentist} has thoroughly examined my oral condition and recommended the following diagnostic procedure(s) and/or dental treatment plan:
+• {x_xray} Diagnostic Radiographs / Records: (e.g., Periapical X-ray, Panoramic X-ray, CBCT, Dental Casts, Photographs)
+   Details: {d_xray}
+• {x_resto} Restorative / Endodontic Treatment: (e.g., Dental Filling, Root Canal Treatment, Post & Core, Crown)
+   Tooth/Teeth #(s) & Details: {d_resto}
+• {x_perio} Periodontal Treatment: (e.g., Oral Prophylaxis, Deep Scaling & Root Planing, Periodontal Surgery)
+   Details: {d_perio}
+• {x_surgery} Oral Surgery / Extraction: (e.g., Simple Extraction, Surgical/Impacted Tooth Removal, Biopsy)
+   Tooth/Teeth #(s) & Details: {d_surgery}
+• {x_prostho} Prosthodontic Treatment: (e.g., Fixed Bridge, Complete/Partial Denture, Occlusal Guard)
+   Details: {d_prostho}
+• {x_ortho} Orthodontic / Adjunctive Appliance: (e.g., Pre-Braces Appliance, Palatal Expander, Extraction for Ortho)
+   Details: {d_ortho}
+• {x_referral} Referral to a Dental / Medical Specialist: (e.g., Endodontist, Oral Surgeon, Periodontist, TMJ Specialist, Physician)
+   Details: {d_referral}
+
+2. Reason(s) for Refusal (Optional — Check all that apply)
+• {x_r_money} Financial / Budgetary constraints
+• {x_r_delay} Personal preference / Desire to delay treatment
+• {x_r_fear} Fear, anxiety, or discomfort regarding the procedure
+• {x_r_second} Desire to seek a second opinion
+• {x_r_limited} Preference for a limited/compromise option despite explained limitations
+• {x_r_other} Other: {d_r_other}
+
+3. Explanation of Risks & Consequences of Refusal
+The attending dentist has clearly explained to me—in language I understand—the purpose of the recommended treatment, available alternatives, and the specific risks and consequences of refusing or delaying care, which include but are not limited to:
+• Progression of Dental Disease: Worsening of tooth decay (caries), pulpal inflammation/necrosis, gum disease (gingivitis/periodontitis), or bone loss around affected and adjacent teeth.
+• Acute Pain, Swelling, & Severe Infection: Development or spread of dental abscess, facial swelling (cellulitis), cyst formation, or systemic infection that may become life-threatening if left untreated.
+• Loss of Tooth / Teeth: Deterioration of tooth structure or supporting bone to the point that the tooth/teeth can no longer be saved and will require extraction.
+• Compromised Treatment Outcome & Limited Prognosis: Choosing a limited or alternative procedure (e.g., a large filling instead of a crown or root canal, or braces without recommended pre-braces appliances/extractions) carries a higher risk of restoration fracture, treatment delay, relapse, or suboptimal results.
+• Undiagnosed Conditions (If X-Rays/Diagnostics Are Refused): Proceeding without recommended radiographs or diagnostic tools limits the dentist's ability to detect hidden decay, root fractures, bone pathology, nerve proximity, or impacted structures, increasing procedural risks.
+• Bite Collapse, Shifting, & TMJ Strain: Shifting or supra-eruption of neighboring/opposing teeth, chewing difficulty, and jaw/TMJ discomfort.
+• Increased Future Complexity & Cost: Delaying recommended treatment may result in more extensive, invasive, and costly procedures in the future.
+
+4. Patient Acknowledgment, Assumption of Risk, & Release of Liability
+1. Voluntary & Informed Decision: I confirm that I have had the opportunity to ask questions regarding my diagnosis, the recommended treatment, alternatives, and the consequences of refusal, and all my questions have been answered to my satisfaction. Despite understanding these risks, I voluntarily refuse to undergo the recommended treatment(s) listed above.
+2. Assumption of Risk & Waiver of Liability: I hereby accept full personal responsibility for my decision and assume all risks and consequences resulting from refusing or delaying the recommended care. I release {dentist}, and the staff from any clinical or legal liability for any pain, infection, tooth loss, treatment failure, or complication arising from this refusal.
+3. Right to Reconsider: I understand that I may change my mind at any time and return to Dental Haven to proceed with the recommended treatment, subject to re-evaluation of my updated oral condition and prevailing clinic fees.
+
+(Note: If the patient refuses both the recommended treatment and refuses to sign this form, have the attending dentist and a clinic witness sign below to document that the refusal and risk explanation were witnessed.)
+• {x_nosign} Patient refused to sign this Informed Refusal Form after verbal explanation of risks."""
+
 # Earlier clinic versions of a form: a form still holding one of them is updated to the latest.
 PREVIOUS = {"rct_prosth": (ENDO_V1,)}
 
@@ -281,4 +356,6 @@ FORMS = [
     ("denture_tryin", "Denture wax try-in approval form", DENTURE_TRYIN, None),
     ("denture_install", "Denture installation & final acceptance consent", DENTURE_INSTALL, None),
     ("ortho_instructions", "Instructions to orthodontic patients", ORTHO_INSTRUCTIONS, None),
+    ("tmj", "Temporomandibular joint (TMJ) treatment informed consent", TMJ, None),
+    ("refusal", "Informed refusal of recommended dental treatment", REFUSAL, None),
 ]

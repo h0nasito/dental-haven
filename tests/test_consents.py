@@ -19,7 +19,7 @@ class TestConsentForms(Base):
         return client.post(f"/staff/patients/{self.pid}/consents/new", data=data, follow_redirects=True)
 
     def test_drafts_need_a_dentists_approval(self):
-        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE active = 1"), 11)
+        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM consent_templates WHERE active = 1"), 13)
         self.assertIsNone(self.form["approved_at"])
         r = self.login("reception.malolos")
         before = self.conn.scalar("SELECT COUNT(*) FROM patient_consents")
@@ -98,7 +98,7 @@ class TestConsentForms(Base):
         new = self.q("SELECT * FROM consent_templates WHERE code = 'rct_prosth'")
         self.assertEqual((new["body"], new["approved_at"]), (ENDO, None))
         self.assertIsNotNone(self.q("SELECT id FROM consent_templates WHERE code = 'denture_tryin' AND active = 1"))
-        self.assertEqual(len(FORMS), 9)
+        self.assertEqual(len(FORMS), 11)
 
     def test_braces_draft_with_a_voided_copy_is_replaced(self):
         from app.consent import seed_drafts
@@ -131,3 +131,18 @@ class TestConsentForms(Base):
         self.assertEqual((o["body"], o["approved_at"]), (BODY, None))
         self.assertEqual((e["body"], e["approved_at"]), (ENDO, None))
         self.assertEqual(self.q("SELECT body FROM consent_templates WHERE code = 'prophylaxis'")["body"], "Our own edit")  # edits are kept
+
+    def test_refusal_form_with_ticks(self):
+        t = self.q("SELECT * FROM consent_templates WHERE code = 'refusal'")
+        self.assertIsNotNone(self.q("SELECT id FROM consent_templates WHERE code = 'tmj' AND active = 1"))
+        self.conn.execute("UPDATE consent_templates SET approved_at = '2026-11-30 10:00:00' WHERE id = ?", (t["id"],))
+        r = self.login("reception.malolos")
+        page = r.get(f"/staff/patients/{self.pid}/consents/new?form={t['id']}").data.decode()
+        self.assertIn("Refused: Oral surgery / extraction", page)
+        self._sign(r, form=t["id"], x_surgery="1", d_surgery="#48 odontectomy (demo 8812)", x_r_money="1")
+        c = self.q("SELECT body FROM patient_consents WHERE patient_id = ? AND template_id = ? ORDER BY id DESC", (self.pid, t["id"]))
+        self.assertIn("• ☑ Oral Surgery / Extraction", c["body"])
+        self.assertIn("• ☐ Diagnostic Radiographs", c["body"])
+        self.assertIn("#48 odontectomy (demo 8812)", c["body"])
+        self.assertIn("• ☑ Financial / Budgetary constraints", c["body"])
+        self.assertNotIn("{", c["body"])

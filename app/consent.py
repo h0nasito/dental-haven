@@ -18,11 +18,23 @@ OLD_TITLES = ("Consent for orthodontic treatment (braces)", "Consent for tooth e
               "Consent for root canal, crown, bridge or denture")
 
 # Filled in from the patient's record and the signing screen's dentist.
-AUTO = ("patient", "age", "address", "date", "branch", "dentist")
+AUTO = ("patient", "age", "sex", "address", "date", "branch", "dentist")
 # Typed by the staff on the signing screen (only the ones a form uses are asked): name → label.
 STAFF_FIELDS = {"procedure": "Treatment / procedure", "teeth": "Tooth / teeth", "site": "Surgical site", "material": "Restorative material",
                 "anesthesia": "Anesthesia chosen", "other_risks": "Other risks", "fee": "Remake / re-fabrication fee (₱)",
-                "lab": "Dental laboratory"}
+                "lab": "Dental laboratory",
+                # refusal form: tick boxes (x_) and details (d_)
+                "x_xray": "Refused: Diagnostic radiographs / records", "d_xray": "Details",
+                "x_resto": "Refused: Restorative / endodontic treatment", "d_resto": "Tooth/teeth #(s) & details",
+                "x_perio": "Refused: Periodontal treatment", "d_perio": "Details",
+                "x_surgery": "Refused: Oral surgery / extraction", "d_surgery": "Tooth/teeth #(s) & details",
+                "x_prostho": "Refused: Prosthodontic treatment", "d_prostho": "Details",
+                "x_ortho": "Refused: Orthodontic / adjunctive appliance", "d_ortho": "Details",
+                "x_referral": "Refused: Referral to a dental / medical specialist", "d_referral": "Details",
+                "x_r_money": "Reason: Financial / budgetary constraints", "x_r_delay": "Reason: Personal preference / desire to delay",
+                "x_r_fear": "Reason: Fear, anxiety or discomfort", "x_r_second": "Reason: Wants a second opinion",
+                "x_r_limited": "Reason: Prefers a limited / compromise option", "x_r_other": "Reason: Other", "d_r_other": "Other reason",
+                "x_nosign": "Patient refused to sign this form (the dentist and a witness sign instead)"}
 PLACEHOLDERS = AUTO + tuple(STAFF_FIELDS)
 
 _COMMON_END = (
@@ -59,7 +71,8 @@ def fill(body: str, values: dict) -> str:
     """Put the patient's details into the form text. Unknown {words} are left as they are."""
     out = body
     for k in PLACEHOLDERS:
-        out = out.replace("{" + k + "}", values.get(k) or "—")
+        val = ("☑" if values.get(k) else "☐") if k.startswith("x_") else (values.get(k) or "—")
+        out = out.replace("{" + k + "}", val)
     return out
 
 
