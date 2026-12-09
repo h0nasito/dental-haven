@@ -359,6 +359,31 @@ def appointment(appt_id):
                            branches=branches_for_user(g.user))
 
 
+@bp.route("/appointments/<int:appt_id>/undo", methods=["POST"])
+@require("appointments.manage")
+def appointment_undo(appt_id):
+    """Marked completed (or no-show) by mistake: put it back to confirmed, with a reason. Follow-ups created by that
+    mistake are cancelled; reminders are set again if the appointment is still ahead."""
+    conn = get_db()
+    a = _load_appt(appt_id)
+    reason = clean(request.form.get("reason"), 300)
+    if a["status"] not in ("completed", "no_show"):
+        flash("Only a completed or no-show appointment can be undone.", "error")
+    elif not reason:
+        flash("Give the reason (e.g. marked completed by mistake).", "error")
+    else:
+        with conn.transaction(immediate=True):
+            conn.update("appointments", appt_id, {"status": "confirmed", "completed_at": None, "checked_in_at": None, "updated_at": now_str()})
+            conn.execute("UPDATE follow_ups SET status = 'cancelled' WHERE appointment_id = ? AND status = 'open' AND kind IN ('no_show', 'post_treatment')",
+                         (appt_id,))
+            audit.record("appointment_status", "appointment", appt_id, f"{STATUSES[a['status']]} → {STATUSES['confirmed']} (undo)",
+                         {"reason": reason}, a["branch_id"])
+            if parse_dt(a["start_at"]) > now():
+                schedule_appointment_reminders(conn, appt_id)
+        flash("Undone: the appointment is back to Confirmed.", "success")
+    return redirect(url_for("sched.appointment", appt_id=appt_id))
+
+
 @bp.route("/appointments/<int:appt_id>/status", methods=["POST"])
 @require("appointments.view")
 def appointment_status(appt_id):

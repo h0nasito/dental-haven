@@ -25,3 +25,15 @@ class TestCalendarLabels(Base):
                                                 "service_detail": "Teeth whitening"})
         b = self.q("SELECT service_detail FROM appointments WHERE dentist_id = ? AND start_at = ?", (dentist, f"{day.isoformat()} 11:30"))
         self.assertEqual(b["service_detail"], "")
+
+    def test_undo_completed(self):
+        a = self.q("SELECT * FROM appointments WHERE status = 'confirmed' LIMIT 1")
+        self.conn.execute("UPDATE appointments SET status = 'completed', completed_at = '2026-12-09 15:31:00' WHERE id = ?", (a["id"],))
+        r = self.login("reception.malolos" if a["branch_id"] == self.branch("malolos") else "admin")
+        page = r.get(f"/staff/appointments/{a['id']}").data.decode()
+        self.assertIn("by mistake? Undo", page)
+        r.post(f"/staff/appointments/{a['id']}/undo", data={"reason": ""})
+        self.assertEqual(self.q("SELECT status FROM appointments WHERE id = ?", (a["id"],))["status"], "completed")
+        r.post(f"/staff/appointments/{a['id']}/undo", data={"reason": "Marked completed by mistake"})
+        b = self.q("SELECT status, completed_at FROM appointments WHERE id = ?", (a["id"],))
+        self.assertEqual((b["status"], b["completed_at"]), ("confirmed", None))

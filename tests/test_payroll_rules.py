@@ -282,9 +282,13 @@ class TestEmptyPaySettingSkipped(Base):
         from app.util import now_str
         eid = self.conn.insert("employees", {"full_name": "Demo Rate Fix", "position": "Staff", "employment_type": "regular",
                                              "primary_branch_id": self.branch("malolos"), "active": 1, "created_at": now_str()})
-        for rate, day in ((69000, "2026-11-07"), (None, "2026-11-11"), (60000, "2026-12-07")):
+        from datetime import timedelta
+        from app.util import today
+        t = today()
+        days = [(t - timedelta(days=30)).isoformat(), (t - timedelta(days=26)).isoformat(), (t + timedelta(days=20)).isoformat()]
+        for rate, day in zip((69000, None, 60000), days):     # dates around today, so "from a future date" stays true
             self.conn.insert("compensation", {"employee_id": eid, "basis": "daily", "rate_cents": rate, "effective_from": day, "created_at": now_str()})
-        self.assertEqual(current_compensation(self.conn, eid, "2026-11-15")["rate_cents"], 69000)
+        self.assertEqual(current_compensation(self.conn, eid, (t - timedelta(days=20)).isoformat())["rate_cents"], 69000)
         page = self.login("admin").get(f"/staff/employees/{eid}").data.decode()
         self.assertIn("no amount · ignored", page)
         self.assertIn("from a future date", page)

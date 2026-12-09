@@ -40,6 +40,13 @@
 </div>
 {% endif %}
 
+{% if a.status in ['completed','no_show'] and current_user.can('appointments.manage') %}
+<div class="card"><details><summary>Marked {{ 'completed' if a.status == 'completed' else 'no-show' }} by mistake? Undo</summary>
+<form method="post" action="{{ url_for('sched.appointment_undo', appt_id=a.id) }}" class="mt-1">{{ csrf() }}
+<div class="field"><label for="ur">Reason</label><input id="ur" name="reason" required maxlength="300" placeholder="e.g. Marked completed by mistake; patient comes on {{ a.start_at|date }}"></div>
+<p class="hint">It goes back to <strong>Confirmed</strong>. Reminders are set again if the date is still ahead. Kept in the change history.</p>
+<button class="btn btn-secondary btn-sm">Undo</button></form></details></div>
+{% endif %}
 {% if a.status in ['requested','confirmed'] and current_user.can('appointments.manage') %}
 <div class="card"><h2>Reschedule</h2>
 <form method="post" action="{{ url_for('sched.appointment_reschedule', appt_id=a.id) }}">{{ csrf() }}
