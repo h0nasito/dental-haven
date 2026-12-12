@@ -86,7 +86,7 @@ class TestLeaveWithPay(Base):
         d = max(today() + timedelta(days=3), date(y, 1, 5))
         while d.weekday() != 0:
             d += timedelta(days=1)
-        if d.year != y:
+        if (d + timedelta(days=16)).year != y:         # all three leaves must fall in this year's SIL balance
             self.skipTest("not enough days left in the year")
         page = rec.get("/staff/leave/").data.decode()
         self.assertIn("SIL, with pay (5 of 5 left)", page)

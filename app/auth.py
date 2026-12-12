@@ -218,6 +218,33 @@ def check_csrf():
         abort(400, description="Your form expired. Please go back, refresh the page and try again.")
 
 
+def check_once():
+    """A form sent twice (double click, or a slow page clicked again) is saved once. Each form on a page carries a one-time
+    code (added by app.js); a code already used means the first click was saved, so the copy is ignored."""
+    if request.method != "POST":
+        return None
+    token = (request.form.get("_once") or "")[:64]
+    if len(token) < 16:
+        return None
+    from flask import flash, redirect
+    from .db import get_db
+    from .util import now_str
+    conn = get_db()
+    if secrets.randbelow(200) == 0:            # tidy up now and then
+        conn.execute("DELETE FROM form_submits WHERE created_at < datetime('now', '-2 days')")
+    if conn.scalar("SELECT 1 FROM form_submits WHERE token = ?", (token,)):
+        flash("Already saved: the button was pressed more than once, so it was recorded only once.", "warning")
+        from urllib.parse import urlparse
+        back = request.referrer or ""
+        u = urlparse(back)
+        if not back or (u.netloc and u.netloc != request.host):
+            back = "/staff/" if request.path.startswith("/staff") else "/"
+        return redirect(back)
+    uid = g.user.id if getattr(g, "user", None) else None
+    conn.execute("INSERT OR IGNORE INTO form_submits (token, user_id, created_at) VALUES (?, ?, ?)", (token, uid, now_str()))
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Decorators
 # ---------------------------------------------------------------------------

@@ -1150,7 +1150,7 @@ def collection_list(conn, ids, start, end) -> list[dict]:
     s, e = start.isoformat(), end.isoformat()
     amt = clinic_share(conn)          # X-ray lines on bills are left out: X-rays have their own section
     pays = conn.all(
-        f"SELECT p.id, p.invoice_id, p.kind, {amt} AS amount_cents, p.method, p.account, substr(p.received_at, 1, 10) AS d, i.number, "
+        f"SELECT p.id, p.invoice_id, p.kind, {amt} AS amount_cents, p.method, p.account, substr(p.received_at, 1, 10) AS d, p.created_at AS made, i.number, "
         "pt.id AS patient_id, pt.first_name, pt.last_name, b.name AS branch FROM payments p JOIN invoices i ON i.id = p.invoice_id "
         "JOIN patients pt ON pt.id = i.patient_id JOIN branches b ON b.id = p.branch_id "
         f"WHERE p.status = 'valid' AND p.method != ? AND p.branch_id IN ({marks}) AND p.received_at BETWEEN ? AND ? ORDER BY p.received_at, p.id",
@@ -1176,21 +1176,23 @@ def collection_list(conn, ids, start, end) -> list[dict]:
         ls = lines.get(r["invoice_id"]) or []
         procs = list(dict.fromkeys((l["description"] or "").split(" · ")[0] + (f" #{l['tooth']}" if l["tooth"] else "") for l in ls))
         docs = list(dict.fromkeys(l["dentist"] for l in ls if l["dentist"]))
-        out.append({"date": r["d"], "patient_id": r["patient_id"], "patient": f"{r['last_name']}, {r['first_name']}", "bill": r["number"],
+        out.append({"date": r["d"], "made": r["made"] or "", "patient_id": r["patient_id"], "patient": f"{r['last_name']}, {r['first_name']}", "bill": r["number"],
                     "invoice_id": r["invoice_id"], "branch": r["branch"], "procedure": ", ".join(p for p in procs if p) or "—",
                     "dentist": ", ".join(docs) or "—", "method": pay_label(r["method"], r["account"] or ""),
                     "amount": r["amount_cents"] if r["kind"] == "payment" else -r["amount_cents"], "refund": r["kind"] != "payment",
                     "proof_id": proof.get(r["id"]), "needs_proof": r["kind"] == "payment" and r["method"] in PROOF_METHODS})
     for r in conn.all(
-            "SELECT c.kind, c.amount_cents, c.method, c.account, c.entry_date AS d, pt.id AS patient_id, pt.first_name, pt.last_name, b.name AS branch "
+            "SELECT c.kind, c.amount_cents, c.method, c.account, c.entry_date AS d, c.created_at AS made, pt.id AS patient_id, pt.first_name, pt.last_name, b.name AS branch "
             "FROM patient_credits c JOIN patients pt ON pt.id = c.patient_id JOIN branches b ON b.id = c.branch_id "
             f"WHERE c.status = 'valid' AND c.kind IN ('deposit', 'refund') AND c.branch_id IN ({marks}) AND c.entry_date BETWEEN ? AND ?",
             [*ids, s, e]):
-        out.append({"date": r["d"], "patient_id": r["patient_id"], "patient": f"{r['last_name']}, {r['first_name']}", "bill": None, "invoice_id": None,
+        out.append({"date": r["d"], "made": r["made"] or "", "patient_id": r["patient_id"], "patient": f"{r['last_name']}, {r['first_name']}", "bill": None, "invoice_id": None,
                     "branch": r["branch"], "procedure": "Deposit (account credit)" if r["kind"] == "deposit" else "Deposit refund",
                     "dentist": "—", "method": pay_label(r["method"], r["account"] or ""),
                     "amount": r["amount_cents"] if r["kind"] == "deposit" else -r["amount_cents"], "refund": r["kind"] != "deposit"})
-    out.sort(key=lambda x: (x["date"] or "", x["patient"]))
+    out.sort(key=lambda x: (x["date"] or "", x["made"], x["patient"]))     # by date, then the time it was entered
+    for n, r in enumerate(out, 1):
+        r["no"] = n
     return out
 
 
@@ -1230,11 +1232,11 @@ def collections_day():
     if request.args.get("format") == "csv":
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["Date", "Patient", "Bill", "Branch", "Procedure", "Dentist", "Payment method", "Proof", "Collected (PHP)"])
-        for r in shown:
-            w.writerow([r["date"], r["patient"], r["bill"] or "", r["branch"], r["procedure"], "" if r["dentist"] == "—" else r["dentist"],
+        w.writerow(["No.", "Date", "Time entered", "Patient", "Bill", "Branch", "Procedure", "Dentist", "Payment method", "Proof", "Collected (PHP)"])
+        for n, r in enumerate(shown, 1):
+            w.writerow([n, r["date"], (r["made"] or "")[11:16], r["patient"], r["bill"] or "", r["branch"], r["procedure"], "" if r["dentist"] == "—" else r["dentist"],
                         r["method"], "yes" if r.get("proof_id") else ("missing" if r.get("needs_proof") else ""), r["amount"] / 100])
-        w.writerow(["", "", "", "", "", "", "", "Total", sum(r["amount"] for r in shown) / 100])
+        w.writerow(["", "", "", "", "", "", "", "", "", "Total", sum(r["amount"] for r in shown) / 100])
         audit.record("report_exported", "report", None, f"Daily collections {d.isoformat()}")
         return Response(buf.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f"attachment; filename=collections-{d.isoformat()}.csv"})
@@ -1486,12 +1488,12 @@ def export(kind):
     elif kind == "collections":
         if not g.user.can("reports.sales"):
             abort(403)
-        w.writerow(["Date", "Patient", "Bill", "Branch", "Procedure", "Dentist", "Payment method", "Collected (PHP)"])
+        w.writerow(["No.", "Date", "Time entered", "Patient", "Bill", "Branch", "Procedure", "Dentist", "Payment method", "Collected (PHP)"])
         rows = [r for r in collection_list(conn, ids, start, end) if not request.args.get("method") or r["method"] == request.args.get("method")]
-        for r in rows:
-            w.writerow([r["date"], r["patient"], r["bill"] or "", r["branch"], r["procedure"], r["dentist"] if r["dentist"] != "—" else "",
+        for n, r in enumerate(rows, 1):
+            w.writerow([n, r["date"], (r["made"] or "")[11:16], r["patient"], r["bill"] or "", r["branch"], r["procedure"], r["dentist"] if r["dentist"] != "—" else "",
                         r["method"], r["amount"] / 100])
-        w.writerow(["", "", "", "", "", "", "Total", sum(r["amount"] for r in rows) / 100])
+        w.writerow(["", "", "", "", "", "", "", "", "Total", sum(r["amount"] for r in rows) / 100])
     elif kind == "appointments":
         if not g.user.can("reports.operations"):
             abort(403)

@@ -1048,3 +1048,26 @@ class TestXrayLinesPaidFirst(Base):
         amts = [r["amount_cents"] for r in self.conn.all("SELECT amount_cents FROM payments WHERE invoice_id = ? AND status = 'valid' "
                                                            "ORDER BY received_at", (inv,))]
         self.assertEqual(amts, [4000000, 200000])
+
+
+class TestDailyCollectionsOrder(Base):
+    def test_numbered_and_in_entry_order(self):
+        from app.util import now_str
+        bid = self.branch("bocaue")
+        day = "2021-05-06"
+        pid = self.q("SELECT id FROM patients LIMIT 1")["id"]
+        inv = self.conn.insert("invoices", {"branch_id": bid, "patient_id": pid, "status": "issued", "number": "ORD-1", "issued_at": day,
+                                            "subtotal_cents": 900000, "discount_cents": 0, "tax_cents": 0, "total_cents": 900000, "created_at": now_str()})
+        self.conn.insert("invoice_items", {"invoice_id": inv, "description": "Cleaning", "qty": 1, "unit_price_cents": 900000, "discount_cents": 0,
+                                           "amount_cents": 900000})
+        self.conn.execute("DELETE FROM payments WHERE branch_id = ? AND received_at LIKE ?", (bid, day + "%"))
+        for amt, made in ((11100, f"{day} 15:20:00"), (22200, f"{day} 09:05:00")):
+            self.conn.insert("payments", {"invoice_id": inv, "branch_id": bid, "kind": "payment", "amount_cents": amt, "method": "cash",
+                                          "received_at": day, "status": "valid", "created_at": made})
+        page = self.login("admin").get(f"/staff/reports/collections-day?date={day}&branch={bid}").data.decode()
+        self.assertLess(page.index("₱222.00"), page.index("₱111.00"))       # 9:05 AM before 3:20 PM
+        self.assertIn("9:05 AM", page)
+        self.assertIn("<th class=\"num\">#</th>", page)
+        csv = self.login("admin").get(f"/staff/reports/collections-day?date={day}&branch={bid}&format=csv").data.decode()
+        self.assertTrue(csv.startswith("No.,Date,Time entered"))
+        self.assertIn("1,2021-05-06,09:05", csv)

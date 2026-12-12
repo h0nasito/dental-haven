@@ -88,6 +88,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     def _before():
         auth.load_user()
         auth.check_csrf()
+        return auth.check_once()
 
     @app.after_request
     def _headers(resp):

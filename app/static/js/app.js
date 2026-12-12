@@ -1948,3 +1948,42 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     box.addEventListener('change', sync); sync();
   });
 })();
+
+/* Double-click protection: every form that saves something gets a one-time code, and its buttons lock for a few
+   seconds after the first click. The server saves a code only once, so a second click never makes a second record. */
+(function () {
+  function code() {
+    var a = new Uint8Array(16); (window.crypto || window.msCrypto).getRandomValues(a);
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function stamp(form) {
+    var i = form.querySelector('input[name="_once"]');
+    if (!i) { i = document.createElement('input'); i.type = 'hidden'; i.name = '_once'; form.appendChild(i); }
+    i.value = code();
+  }
+  function unlock(form) {
+    form.removeAttribute('data-sending');
+    form.querySelectorAll('[data-locked]').forEach(function (b) { b.disabled = false; b.removeAttribute('data-locked'); });
+    stamp(form);                                   // a later, deliberate click is a new submission
+  }
+  document.querySelectorAll('form').forEach(function (f) {
+    if ((f.getAttribute('method') || '').toLowerCase() === 'post') stamp(f);
+  });
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if ((form.getAttribute('method') || '').toLowerCase() !== 'post') return;
+    if (form.hasAttribute('data-sending')) { e.preventDefault(); return; }
+    if (e.defaultPrevented) return;                // cancelled (e.g. "Are you sure?" answered No, or the form isn't complete)
+    if (!form.querySelector('input[name="_once"]')) stamp(form);
+    form.setAttribute('data-sending', '');
+    setTimeout(function () {                       // after the browser has taken the clicked button's value
+      form.querySelectorAll('button, input[type=submit]').forEach(function (b) {
+        if (!b.disabled && (b.type || 'submit') === 'submit') { b.disabled = true; b.setAttribute('data-locked', ''); }
+      });
+    }, 0);
+    setTimeout(function () { unlock(form); }, 6000); // e.g. a download that stays on the page
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (ev.persisted) document.querySelectorAll('form[data-sending]').forEach(unlock);   // came back with the Back button
+  });
+})();
