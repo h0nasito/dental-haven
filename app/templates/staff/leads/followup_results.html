@@ -1,0 +1,32 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Follow-up results{% endblock %}
+{% block content %}
+<div class="page-head"><div><a href="{{ url_for('leads.followups') }}">← Follow-ups</a><h1>Follow-up results</h1>
+<p class="muted mb-0">Patients followed up from {{ start|date }} to {{ end|date }}: who booked a visit afterwards, and who didn't yet. A patient counts as booked when an appointment was made for them after the follow-up was created (not cancelled).</p></div></div>
+<form class="filters card" method="get"><div class="field"><label for="f1">From</label><input id="f1" type="date" name="from" value="{{ start }}"></div>
+<div class="field"><label for="f2">To</label><input id="f2" type="date" name="to" value="{{ end }}"></div>
+<div class="field"><label for="fb">Branch</label><select id="fb" name="branch"><option value="">All my branches</option>{% for b in branch_opts %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>
+<button class="btn btn-secondary">Show</button></form>
+<div class="grid grid-4">
+<div class="stat"><div class="label">Followed up</div><div class="value">{{ total }}</div></div>
+<div class="stat"><div class="label">Booked a visit</div><div class="value c-green">{{ booked|length }}</div><div class="sub">{{ ((booked|length) * 100 / total)|round|int if total else 0 }}% converted</div></div>
+<div class="stat {{ 'warn' if not_booked }}"><div class="label">Not booked yet</div><div class="value">{{ not_booked|length }}</div><div class="sub">call again or close</div></div>
+<div class="stat"><div class="label">By staff</div><div class="sub">{% for name, s in by_staff[:4] %}{{ name }}: {{ s.booked }}/{{ s.done }}<br>{% else %}—{% endfor %}</div></div>
+</div>
+<div class="card"><h2>❌ Followed up, not booked yet ({{ not_booked|length }})</h2>
+<div class="table-wrap"><table><thead><tr><th>Followed up</th><th>Patient</th><th>Task</th><th>Result</th><th>Outcome</th><th>By</th><th></th></tr></thead><tbody>
+{% for r in not_booked %}<tr><td>{{ r.completed_at|dt }}<br><small class="muted">{{ r.branch or '' }}</small></td>
+<td>{% if r.patient_id %}<a href="{{ url_for('patients.detail', patient_id=r.patient_id) }}">{{ r.last_name }}, {{ r.first_name }}</a>{% else %}{{ r.lead_name or '—' }} <small class="muted">(lead)</small>{% endif %}</td>
+<td><a href="{{ url_for('leads.followup_detail', fu_id=r.id) }}">{{ r.title }}</a></td><td>{{ results.get(r.result, 'Not recorded') if r.result else 'Not recorded' }}</td>
+<td><small>{{ r.outcome }}</small></td><td>{{ r.done_by or '—' }}</td>
+<td>{% if r.patient_id and current_user.can('appointments.manage') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('sched.appointment_new', patient_id=r.patient_id) }}">Book</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Everyone followed up in this period has booked. 🎉</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="card"><h2>✅ Followed up and booked ({{ booked|length }})</h2>
+<div class="table-wrap"><table><thead><tr><th>Followed up</th><th>Patient</th><th>Task</th><th>Booked visit</th><th>Visit status</th><th>By</th></tr></thead><tbody>
+{% for r in booked %}<tr><td>{{ r.completed_at|dt }}<br><small class="muted">{{ r.branch or '' }}</small></td>
+<td>{% if r.patient_id %}<a href="{{ url_for('patients.detail', patient_id=r.patient_id) }}">{{ r.last_name }}, {{ r.first_name }}</a>{% else %}{{ r.lead_name or '—' }}{% endif %}</td>
+<td><a href="{{ url_for('leads.followup_detail', fu_id=r.id) }}">{{ r.title }}</a></td>
+<td><a href="{{ url_for('sched.appointment', appt_id=r.appt.id) }}">{{ r.appt.service_detail or r.appt.service }} · {{ r.appt.start_at|dt }}</a></td>
+<td><span class="badge {{ 'badge-green' if r.appt.status == 'completed' else ('badge-red' if r.appt.status == 'no_show' else '') }}">{{ r.appt.status|replace('_', ' ')|capitalize }}</span></td><td>{{ r.done_by or '—' }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">None yet in this period.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

@@ -12,7 +12,7 @@ from ..messaging import (ALLOWED_PLACEHOLDERS, CHANNELS, appointment_values, cha
                          schedule_appointment_reminders)
 from ..permissions import branch_filter, can_see_patient
 from ..util import clean, fmt_dt, now, now_str, parse_dt, to_int, today
-from .common import branches_for_user, followup_scope, paginate, services
+from .common import date_range_args, branches_for_user, followup_scope, paginate, services
 
 bp = Blueprint("leads", __name__, url_prefix="/staff")
 
@@ -443,12 +443,23 @@ def followup_detail(fu_id):
         action = request.form.get("action")
         if action == "complete":
             outcome = clean(request.form.get("outcome"), 1000)
+            result = request.form.get("result") or ""
+            if result not in FU_RESULTS:
+                flash("Choose the result: did the patient book a visit?", "error")
+                return redirect(url_for("leads.followup_detail", fu_id=fu_id))
             if not outcome:
                 flash("Record the outcome (e.g. 'Called, booked for Oct 3').", "error")
                 return redirect(url_for("leads.followup_detail", fu_id=fu_id))
-            conn.execute("UPDATE follow_ups SET status='done', outcome=?, completed_at=?, completed_by=? WHERE id=?",
-                         (outcome, now_str(), g.user.id, fu_id))
-            audit.record("followup_completed", "follow_up", fu_id, f"Completed: {f['title']}", {"outcome": outcome}, f["branch_id"])
+            if result == "booked" and not booked_after(conn, f):
+                flash("No appointment is booked for this patient yet. Book the visit first (Book appointment), then mark this done.", "error")
+                return redirect(url_for("leads.followup_detail", fu_id=fu_id))
+            if result in ("callback", "unreachable") and not request.form.get("next_days"):
+                flash("Set when to try again (Schedule another in … days), so the patient isn't forgotten.", "error")
+                return redirect(url_for("leads.followup_detail", fu_id=fu_id))
+            conn.execute("UPDATE follow_ups SET status='done', outcome=?, result=?, completed_at=?, completed_by=? WHERE id=?",
+                         (outcome, result, now_str(), g.user.id, fu_id))
+            audit.record("followup_completed", "follow_up", fu_id, f"Completed: {f['title']} ({FU_RESULTS[result]})", {"outcome": outcome},
+                         f["branch_id"])
             if request.form.get("next_days"):
                 days = to_int(request.form.get("next_days"), 0)
                 if 0 < days <= 730:
@@ -478,7 +489,53 @@ def followup_detail(fu_id):
     patient = conn.one("SELECT * FROM patients WHERE id = ?", (f["patient_id"],)) if f["patient_id"] else None
     rendered = [{"t": t, "text": render(t["body"], values)} for t in templates]
     return render_template("staff/leads/followup_detail.html", f=f, rendered=rendered, staff=_staff_options(), patient=patient,
-                           now_s=now_str())
+                           now_s=now_str(), booking=booked_after(conn, f), results=FU_RESULTS)
+
+
+FU_RESULTS = {"booked": "Booked a visit", "callback": "Will call back / call again", "not_interested": "Not interested",
+              "unreachable": "Can't be reached", "other": "Other"}
+
+
+def booked_after(conn, f):
+    """The visit booked for this follow-up's patient since the follow-up was made (not cancelled), or None."""
+    pid = f["patient_id"]
+    if not pid and f["lead_id"]:
+        pid = conn.scalar("SELECT patient_id FROM leads WHERE id = ?", (f["lead_id"],))
+    if not pid:
+        return None
+    return conn.one("SELECT a.id, a.start_at, a.status, a.service_detail, s.name AS service FROM appointments a "
+                    "JOIN services s ON s.id = a.service_id WHERE a.patient_id = ? AND a.created_at >= ? "
+                    "AND a.status NOT IN ('cancelled') ORDER BY a.start_at LIMIT 1", (pid, f["created_at"]))
+
+
+@bp.route("/followups/results")
+@require("followups.view")
+def followup_results():
+    """Did following up work? Patients followed up in a period: who booked a visit, and who didn't (and why)."""
+    conn = get_db()
+    fq, fp = followup_scope(g.user)
+    start, end = date_range_args(30)
+    branch = to_int(request.args.get("branch"))
+    where, args = [fq, "f.status = 'done'", "substr(f.completed_at, 1, 10) BETWEEN ? AND ?"], [*fp, start.isoformat(), end.isoformat()]
+    if branch:
+        where.append("f.branch_id = ?")
+        args.append(branch)
+    rows = [dict(r) for r in conn.all(
+        "SELECT f.*, p.first_name, p.last_name, l.full_name AS lead_name, u.name AS done_by, b.name AS branch FROM follow_ups f "
+        "LEFT JOIN patients p ON p.id = f.patient_id LEFT JOIN leads l ON l.id = f.lead_id LEFT JOIN users u ON u.id = f.completed_by "
+        f"LEFT JOIN branches b ON b.id = f.branch_id WHERE {' AND '.join(where)} ORDER BY f.completed_at DESC LIMIT 1000", args)]
+    booked, not_booked = [], []
+    for r in rows:
+        r["appt"] = booked_after(conn, r)
+        (booked if r["appt"] else not_booked).append(r)
+    by_staff: dict[str, dict] = {}
+    for r in rows:
+        s = by_staff.setdefault(r["done_by"] or "—", {"done": 0, "booked": 0})
+        s["done"] += 1
+        s["booked"] += 1 if r["appt"] else 0
+    return render_template("staff/leads/followup_results.html", booked=booked, not_booked=not_booked, total=len(rows),
+                           by_staff=sorted(by_staff.items(), key=lambda x: -x[1]["done"]), results=FU_RESULTS, start=start, end=end,
+                           branch=branch, branch_opts=list(branches_for_user(g.user)))
 
 
 # ---------------------------------------------------------------------------

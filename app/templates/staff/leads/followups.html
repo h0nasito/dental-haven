@@ -5,7 +5,8 @@
 <div class="page-head"><div><h1>Follow-ups</h1><p>{{ counts.overdue }} overdue · {{ counts.today }} due later today</p></div>
 {% if current_user.can('followups.manage') %}<a class="btn" href="{{ url_for('leads.followup_new') }}">+ Follow-up</a>{% endif %}</div>
 <div class="tabs">{% for s, l in [('due','Due & overdue'),('upcoming','Upcoming'),('done','Completed')] %}<a class="{% if view == s %}active{% endif %}" href="?view={{ s }}{% if request.args.get('mine') %}&mine=1{% endif %}">{{ l }}</a>{% endfor %}
-<a class="{% if request.args.get('mine') %}active{% endif %}" href="?view={{ view }}{% if not request.args.get('mine') %}&mine=1{% endif %}">{{ 'All' if request.args.get('mine') else 'Assigned to me' }}</a></div>
+<a class="{% if request.args.get('mine') %}active{% endif %}" href="?view={{ view }}{% if not request.args.get('mine') %}&mine=1{% endif %}">{{ 'All' if request.args.get('mine') else 'Assigned to me' }}</a>
+<a href="{{ url_for('leads.followup_results') }}">Results: booked or not</a></div>
 {% if branch_opts|length > 1 %}<form class="toolbar" method="get"><input type="hidden" name="view" value="{{ view }}">{% if request.args.get('mine') %}<input type="hidden" name="mine" value="1">{% endif %}
 <div class="field"><label for="fu-br">Branch</label><select id="fu-br" name="branch"><option value="">All branches (grouped)</option>{% for b in branch_opts %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div><button class="btn btn-secondary">Show</button></form>{% endif %}
 {% set can_bulk = current_user.can('followups.manage') and view != 'done' %}

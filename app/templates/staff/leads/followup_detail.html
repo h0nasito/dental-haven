@@ -11,11 +11,15 @@
 {% if patient %}<p class="muted">Contact preferences: {% if patient.opt_out_all %}<strong>opted out of messages. Call only if it's essential to their care.</strong>{% else %}{{ ['SMS' if patient.contact_sms, 'Email' if patient.contact_email, 'Messenger' if patient.contact_messenger]|select|join(', ') or 'no message channels' }}{% endif %}</p>{% endif %}
 {% elif f.lead_id %}<p><a href="{{ url_for('leads.lead_detail', lead_id=f.lead_id) }}"><strong>Lead: {{ f.lead_name }}</strong></a> · {{ f.lead_phone or '—' }}</p>{% endif %}
 <dl class="kv"><dt>Branch</dt><dd>{{ f.branch or '—' }}</dd><dt>Assignee</dt><dd>{{ f.assignee or 'Unassigned' }}</dd>{% if f.notes %}<dt>Notes</dt><dd class="pre">{{ f.notes }}</dd>{% endif %}
+{% if f.result %}<dt>Result</dt><dd>{{ results.get(f.result, f.result) }}</dd>{% endif %}
 {% if f.outcome %}<dt>Outcome</dt><dd class="pre">{{ f.outcome }}</dd>{% endif %}</dl>
+<div class="fu-booking {{ 'ok' if booking else 'none' }}">{% if booking %}✅ <strong>Booked:</strong> <a href="{{ url_for('sched.appointment', appt_id=booking.id) }}">{{ booking.service_detail or booking.service }} · {{ booking.start_at|dt }}</a> <span class="muted">({{ booking.status|replace('_', ' ') }})</span>
+{% else %}<strong>No visit booked yet.</strong> The goal of this follow-up is a booked appointment.{% if f.patient_id and current_user.can('appointments.manage') %} <a class="btn btn-primary btn-sm" href="{{ url_for('sched.appointment_new', patient_id=f.patient_id) }}">📅 Book appointment</a>{% endif %}{% endif %}</div>
 {% if f.status == 'open' and current_user.can('followups.manage') %}
 <form method="post" class="mt-1">{{ csrf() }}<input type="hidden" name="action" value="complete">
+<fieldset class="fu-result"><legend>Result</legend>{% for k, l in results.items() %}<label class="check"><input type="radio" name="result" value="{{ k }}" required {{ 'checked' if (booking and k == 'booked') }} {{ 'disabled' if (k == 'booked' and not booking) }}> <span>{{ l }}{% if k == 'booked' and not booking %} <small class="muted">(book the appointment first)</small>{% endif %}{% if k in ('callback', 'unreachable') %} <small class="muted">(set when to try again)</small>{% endif %}</span></label>{% endfor %}</fieldset>
 <div class="field"><label for="o">Outcome</label><textarea id="o" name="outcome" rows="2" required placeholder="e.g. Called; patient feels fine, booked review Oct 12"></textarea></div>
-<div class="field" style="max-width:260px"><label for="nd">Schedule another in (days)</label><input id="nd" type="number" name="next_days" min="1" max="730"></div>
+<div class="field" style="max-width:260px"><label for="nd">Schedule another in (days)</label><input id="nd" type="number" name="next_days" min="1" max="730" placeholder="e.g. 3"></div>
 <button class="btn">Mark done</button></form>
 <details class="mt-1"><summary>Reschedule / reassign</summary><form method="post" class="mt-1">{{ csrf() }}<input type="hidden" name="action" value="reschedule">
 <div class="form-grid"><div class="field"><label for="d">Due</label><input id="d" type="datetime-local" name="due_at" value="{{ f.due_at|replace(' ', 'T') }}"></div>

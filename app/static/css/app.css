@@ -1152,3 +1152,8 @@ td .cashier-note { margin-bottom: .3em; }
 .cc-more { font-size: .75rem; color: var(--muted, #667); }
 .cc-list-day { padding: .4rem 0; border-top: 1px solid var(--line); }
 .cc-list-day:first-of-type { border-top: 0; }
+.fu-booking { margin: .8rem 0; padding: .6rem .8rem; border-radius: var(--radius-sm); }
+.fu-booking.ok { background: #e8f6ee; }
+.fu-booking.none { background: #fff6e0; }
+.fu-result { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .4rem .8rem .6rem; margin: 0 0 .8rem; }
+.fu-result legend { font-weight: 700; padding: 0 .3rem; }
