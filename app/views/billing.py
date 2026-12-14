@@ -1330,6 +1330,135 @@ def daily_collection():
                            to=daily_report.recipients(conn))
 
 
+def _hmo_list(conn) -> list[dict]:
+    from .. import settings as _settings
+    from ..billing import DEFAULT_HMOS
+    v = _settings.get("finance.hmos", conn)
+    return [dict(h) for h in v] if v is not None else [{"name": n, "active": True} for n in DEFAULT_HMOS]
+
+
+@bp.route("/setup/hmos", methods=["GET", "POST"])
+@require("settings.manage")
+def hmo_setup():
+    """The HMOs the clinic accepts. They appear in the payment type list as 'HMO – <name>'."""
+    from .. import settings as _settings
+    conn = get_db()
+    items = _hmo_list(conn)
+    names = [h["name"].lower() for h in items]
+    if request.method == "POST":
+        action = request.form.get("action")
+        name = clean(request.form.get("name"), 60)
+        idx = to_int(request.form.get("i"))
+        target = items[idx] if idx is not None and 0 <= idx < len(items) else None
+        msg = None
+        if action == "add":
+            if not name or ":" in name:
+                flash("Type the HMO name (without a colon).", "error")
+            elif name.lower() in names:
+                flash(f"{name} is already in the list.", "error")
+            else:
+                items.append({"name": name, "active": True})
+                msg = f"HMO added: {name}"
+        elif action == "rename" and target:
+            old = target["name"]
+            if not name or ":" in name:
+                flash("Type the new name.", "error")
+            elif name.lower() != old.lower() and name.lower() in names:
+                flash(f"{name} is already in the list.", "error")
+            else:
+                target["name"] = name
+                with conn.transaction():
+                    n = 0
+                    for t in ("payments", "xray_payments", "merch_payments", "patient_credits"):
+                        n += conn.execute(f"UPDATE {t} SET account = ? WHERE method = 'hmo' AND account = ?", (name, old)).rowcount
+                msg = f"HMO renamed: {old} → {name} ({n} past payment{'s' if n != 1 else ''} updated)"
+        elif action in ("hide", "show") and target:
+            target["active"] = action == "show"
+            msg = f"HMO {'shown again' if action == 'show' else 'hidden from the payment list'}: {target['name']}"
+        elif action in ("up", "down") and target:
+            j = idx + (-1 if action == "up" else 1)
+            if 0 <= j < len(items):
+                items[idx], items[j] = items[j], items[idx]
+                msg = "HMO order changed"
+        if msg:
+            _settings.put("finance.hmos", items, g.user.id, conn)
+            audit.record("hmo_list_saved", "settings", None, msg)
+            flash(msg + ".", "success")
+        return redirect(url_for("billing.hmo_setup"))
+    used = {r["account"]: r["n"] for r in conn.all("SELECT account, COUNT(*) AS n FROM payments WHERE method = 'hmo' AND status = 'valid' GROUP BY account")}
+    return render_template("staff/billing/hmo_setup.html", items=items, used=used)
+
+
+def hmo_rows(conn, ids, start, end, hmo="") -> list[dict]:
+    """HMO payments (bills and X-rays) in the date range, oldest first. Refunds are negative."""
+    marks = ",".join("?" for _ in ids) or "NULL"
+    s, e = start.isoformat(), end.isoformat()
+    out = []
+    for r in conn.all(
+            "SELECT p.id, p.kind, p.amount_cents, p.account, p.reference, substr(p.received_at, 1, 10) AS d, p.created_at AS made, i.id AS invoice_id, i.number, "
+            "pt.id AS patient_id, pt.first_name, pt.last_name, b.name AS branch FROM payments p JOIN invoices i ON i.id = p.invoice_id "
+            "JOIN patients pt ON pt.id = i.patient_id JOIN branches b ON b.id = p.branch_id "
+            f"WHERE p.status = 'valid' AND p.method = 'hmo' AND p.branch_id IN ({marks}) AND substr(p.received_at, 1, 10) BETWEEN ? AND ?", (*ids, s, e)):
+        items = conn.all("SELECT description FROM invoice_items WHERE invoice_id = ? ORDER BY id", (r["invoice_id"],))
+        out.append({"date": r["d"], "made": r["made"] or "", "hmo": r["account"] or "HMO not set", "reference": r["reference"] or "",
+                    "patient": f"{r['last_name']}, {r['first_name']}", "patient_id": r["patient_id"], "bill": r["number"], "invoice_id": r["invoice_id"],
+                    "xray_id": None, "what": ", ".join(i["description"] for i in items) or "—", "branch": r["branch"],
+                    "amount": -r["amount_cents"] if r["kind"] == "refund" else r["amount_cents"], "refund": r["kind"] == "refund"})
+    for r in conn.all(
+            "SELECT p.amount_cents, p.account, p.reference, substr(p.received_at, 1, 10) AS d, p.created_at AS made, x.id AS xray_id, x.number, x.walkin_name, "
+            "pt.id AS patient_id, pt.first_name, pt.last_name, b.name AS branch FROM xray_payments p JOIN xrays x ON x.id = p.xray_id "
+            "LEFT JOIN patients pt ON pt.id = x.patient_id JOIN branches b ON b.id = p.branch_id "
+            f"WHERE p.status = 'valid' AND p.method = 'hmo' AND p.branch_id IN ({marks}) AND substr(p.received_at, 1, 10) BETWEEN ? AND ?", (*ids, s, e)):
+        out.append({"date": r["d"], "made": r["made"] or "", "hmo": r["account"] or "HMO not set", "reference": r["reference"] or "",
+                    "patient": f"{r['last_name']}, {r['first_name']}" if r["patient_id"] else (r["walkin_name"] or "Walk-in"),
+                    "patient_id": r["patient_id"], "bill": r["number"], "invoice_id": None, "xray_id": r["xray_id"], "what": "X-ray",
+                    "branch": r["branch"], "amount": r["amount_cents"], "refund": False})
+    out.sort(key=lambda x: (x["date"], x["made"], x["patient"]))
+    if hmo:
+        out = [r for r in out if r["hmo"] == hmo]
+    return out
+
+
+@bp.route("/reports/hmo")
+@require("reports.sales")
+def hmo_report():
+    """HMO collections: every payment made through an HMO, with totals per HMO and branch."""
+    from ..billing import hmos
+    conn = get_db()
+    start, end = date_range_args(31)
+    if "from" not in request.args:
+        start = today().replace(day=1)
+    ids = _report_branches(conn)
+    hmo = request.args.get("hmo") or ""
+    all_rows = hmo_rows(conn, ids, start, end)
+    rows = [r for r in all_rows if not hmo or r["hmo"] == hmo]
+    summary: dict[str, dict] = {}
+    for r in all_rows:
+        x = summary.setdefault(r["hmo"], {"hmo": r["hmo"], "n": 0, "amount": 0, "by_branch": {}})
+        x["n"] += 0 if r["refund"] else 1
+        x["amount"] += r["amount"]
+        x["by_branch"][r["branch"]] = x["by_branch"].get(r["branch"], 0) + r["amount"]
+    branch_names = sorted({r["branch"] for r in all_rows})
+    if request.args.get("format") == "csv":
+        if not g.user.can("reports.export"):
+            abort(403)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["No.", "Date", "Time entered", "HMO", "Patient", "Bill / X-ray no.", "Branch", "Procedure", "Reference / approval code", "Amount (PHP)"])
+        for n, r in enumerate(rows, 1):
+            w.writerow([n, r["date"], (r["made"] or "")[11:16], r["hmo"], r["patient"], r["bill"], r["branch"], r["what"] + (" (refund)" if r["refund"] else ""),
+                        r["reference"], r["amount"] / 100])
+        w.writerow(["", "", "", "", "", "", "", "", "Total", sum(r["amount"] for r in rows) / 100])
+        audit.record("report_exported", "report", None, f"HMO collection report {start} to {end}")
+        return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="hmo-collections-{start}-to-{end}.csv"', "Cache-Control": "no-store"})
+    order = hmos(conn, include_inactive=True)
+    return render_template("staff/billing/hmo_report.html", rows=rows, start=start, end=end, hmo=hmo, total=sum(r["amount"] for r in rows),
+                           summary=sorted(summary.values(), key=lambda x: (order.index(x["hmo"]) if x["hmo"] in order else 999, x["hmo"])),
+                           branch_names=branch_names, branch_totals={b: sum(r["amount"] for r in all_rows if r["branch"] == b) for b in branch_names}, grand=sum(r["amount"] for r in all_rows), hmo_names=order,
+                           branches=branches_for_user(g.user), branch=to_int(request.args.get("branch")))
+
+
 @bp.route("/reports/financial", methods=["GET", "POST"])
 @require("reports.sales")
 def financial():

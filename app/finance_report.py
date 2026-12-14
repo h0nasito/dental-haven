@@ -2,13 +2,15 @@
 per branch, and what landed in each bank account / e-wallet (incl. cash deposited from the bank deposit records)."""
 from __future__ import annotations
 
-from .billing import BANK_METHODS, CREDIT_METHOD, PAYMENT_METHODS, banks
+from .billing import BANK_METHODS, CREDIT_METHOD, HMO_METHODS, PAYMENT_METHODS, banks, hmos
 
 
 def _label(method: str, account: str) -> str:
     label = PAYMENT_METHODS.get(method, method)
     if method in BANK_METHODS:
         return f"{label} – {account or 'bank not set'}"
+    if method in HMO_METHODS:
+        return f"{label} – {account or 'HMO not set'}"
     return label
 
 
@@ -18,6 +20,8 @@ def _order(conn):
     for k, label in PAYMENT_METHODS.items():
         if k in BANK_METHODS:
             out += [f"{label} – {b}" for b in banks(conn)] + [f"{label} – bank not set"]
+        elif k in HMO_METHODS:
+            out += [f"{label} – {h}" for h in hmos(conn, include_inactive=True)] + [f"{label} – HMO not set"]
         elif k != CREDIT_METHOD:
             out.append(label)
     return out

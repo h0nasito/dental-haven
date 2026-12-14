@@ -20,7 +20,7 @@
 <div class="form-grid">
 <div class="field"><label>Payment date</label><input type="date" name="received_at" aria-label="Payment date" value="{{ today }}" max="{{ today }}"></div>
 {% set pbs = received_branches() %}{% if pbs %}{% set mine = current_user.branch_ids|list %}{% set dflt = current_user.active_branch_id if current_user.active_branch_id in mine else (inv.branch_id if inv.branch_id in mine or not mine else mine|sort|first) %}<div class="field"><label>Received at (branch)</label><select name="received_branch_id" aria-label="Branch that received the money">{% for b in pbs %}<option value="{{ b.id }}" {{ 'selected' if b.id == dflt }}>{{ b.name }}{% if b.id == inv.branch_id %} (bill's branch){% endif %}</option>{% endfor %}</select></div>{% endif %}
-<div class="field"><label>Reference / OR / check #</label><input name="reference" aria-label="Reference, OR or check number" maxlength="80"></div>
+<div class="field"><label>Reference / OR / check # / HMO LOA #</label><input name="reference" aria-label="Reference, OR, check number or HMO approval (LOA) number" maxlength="80"></div>
 <div class="field"><label>Remarks / check details</label><input name="notes" aria-label="Remarks" maxlength="300"></div></div>
 {% if current_user.can('commission.record') and comm_dentists %}{% set per_pay = settings_get('payroll.dentist_commission_basis') != 'procedure' %}{% set ci = comm_info or {} %}
 <details class="pay-box pay-comm" data-comm data-lab="{{ ci.lab_fee_cents or 0 }}"><summary><strong>Dentist commission</strong> <span class="badge">Staff only</span> <small class="muted" data-comm-sum>{{ 'Pre-filled from the bill: open only to change it' if per_pay else 'Optional: commission is counted per procedure (System settings)' }}</small></summary>

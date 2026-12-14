@@ -1,0 +1,19 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}HMOs{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>HMOs</h1><p>The HMOs the clinic accepts. When a payment is made through an HMO, the cashier picks it from the payment type list (e.g. <em>HMO – ETIQA</em>), and it shows on the bill, the receipt and the HMO collection report.</p></div>
+{% if current_user.can('reports.sales') %}<a class="btn btn-secondary btn-sm" href="{{ url_for('billing.hmo_report') }}">HMO collection report</a>{% endif %}</div>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>HMO</th><th>Status</th><th class="num">Payments recorded</th><th></th></tr></thead><tbody>
+{% for h in items %}<tr><td><strong>{{ h.name }}</strong></td>
+<td>{% if h.active %}<span class="badge badge-green">In the payment list</span>{% else %}<span class="badge">Hidden</span>{% endif %}</td>
+<td class="num">{{ used.get(h.name, 0) }}</td>
+<td class="nowrap"><div class="row" style="gap:.35rem;justify-content:flex-end;flex-wrap:wrap">
+{% if not loop.first %}<form method="post">{{ csrf() }}<input type="hidden" name="i" value="{{ loop.index0 }}"><button class="btn btn-ghost btn-sm" name="action" value="up" aria-label="Move {{ h.name }} up">↑</button></form>{% endif %}
+{% if not loop.last %}<form method="post">{{ csrf() }}<input type="hidden" name="i" value="{{ loop.index0 }}"><button class="btn btn-ghost btn-sm" name="action" value="down" aria-label="Move {{ h.name }} down">↓</button></form>{% endif %}
+<details><summary class="btn btn-secondary btn-sm">Rename</summary><form method="post" class="stack mt-1">{{ csrf() }}<input type="hidden" name="i" value="{{ loop.index0 }}"><label>New name<input name="name" value="{{ h.name }}" maxlength="60" required></label><small class="muted">Past payments under the old name are renamed too.</small><button class="btn btn-primary btn-sm" name="action" value="rename">Save name</button></form></details>
+<form method="post">{{ csrf() }}<input type="hidden" name="i" value="{{ loop.index0 }}">{% if h.active %}<button class="btn btn-secondary btn-sm" name="action" value="hide">Hide</button>{% else %}<button class="btn btn-secondary btn-sm" name="action" value="show">Show again</button>{% endif %}</form>
+</div></td></tr>{% else %}<tr><td colspan="4" class="empty">No HMOs yet.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="card mt-1"><h2 style="margin-top:0">Add an HMO</h2>
+<form method="post" class="toolbar">{{ csrf() }}<div class="field"><label for="hmo-new">HMO name</label><input id="hmo-new" name="name" maxlength="60" required></div><button class="btn btn-primary" name="action" value="add">Add HMO</button></form>
+<p class="muted"><small>Hiding an HMO takes it off the payment list but keeps it on past payments and reports.</small></p></div>
+{% endblock %}

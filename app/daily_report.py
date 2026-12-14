@@ -30,9 +30,9 @@ def recipients(conn) -> list[str]:
 
 
 def _method(m: str, account: str = "") -> str:
-    from .billing import BANK_METHODS
+    from .billing import ACCOUNT_METHODS
     label = PAYMENT_METHODS.get(m, (m or "Other").replace("_", " ").title())
-    return f"{label} – {account}" if account and m in BANK_METHODS else label
+    return f"{label} – {account}" if account and m in ACCOUNT_METHODS else label
 
 
 def branch_report(conn, branch, day: str) -> dict:

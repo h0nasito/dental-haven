@@ -9,13 +9,16 @@ LEGACY_METHOD = "mymeds"          # bills marked paid in MyMedsPH, brought over 
 
 PAYMENT_METHODS = {
     "cash": "Cash", "gcash": "GCash", "maya": "Maya", "card": "Debit/credit card", "bank_transfer": "Bank transfer",
-    "check": "Check", "hmo": "HMO / insurance", "other": "Other",
+    "check": "Check", "hmo": "HMO", "other": "Other",
 }
 
 DEFAULT_BANKS = ["BDO", "BPI", "Security Bank", "RCBC", "AUB"]
 PROOF_METHODS = ("gcash", "maya", "card", "bank_transfer", "check", "hmo", "other")   # these come with a proof of payment
 MAX_PROOFS = 4
 BANK_METHODS = ("bank_transfer",)          # these ask which bank account the money went into
+HMO_METHODS = ("hmo",)                     # these ask which HMO pays (kept in payments.account)
+ACCOUNT_METHODS = BANK_METHODS + HMO_METHODS
+DEFAULT_HMOS = ["ETIQA", "Pacific Cross", "iCARE", "InLife (Insular Health Care)", "Lacson Card", "HPPI"]
 
 
 def banks(conn=None) -> list[str]:
@@ -25,12 +28,23 @@ def banks(conn=None) -> list[str]:
     return [b for b in (v or DEFAULT_BANKS) if b]
 
 
+def hmos(conn=None, include_inactive=False) -> list[str]:
+    """The HMOs the clinic accepts (Clinic setup > HMOs). Removed HMOs stay on old payments."""
+    from . import settings
+    v = settings.get("finance.hmos", conn)
+    if v is None:
+        return list(DEFAULT_HMOS)
+    return [h["name"] for h in v if h.get("name") and (include_inactive or h.get("active", True))]
+
+
 def pay_options(conn=None, include_credit=False) -> list[tuple[str, str]]:
     """Payment type choices: 'Cash', 'GCash', 'Bank transfer – BDO', ... (value 'method' or 'method:Bank')."""
     out = []
     for k, label in PAYMENT_METHODS.items():
         if k in BANK_METHODS:
             out += [(f"{k}:{b}", f"{label} – {b}") for b in banks(conn)]
+        elif k in HMO_METHODS and hmos(conn):
+            out += [(f"{k}:{h}", f"{label} – {h}") for h in hmos(conn)]
         else:
             out.append((k, label))
     return out
@@ -45,13 +59,18 @@ def parse_pay(value: str, conn=None) -> tuple[str, str] | None:
         if account not in banks(conn):
             return None
         return method, account
+    if method in HMO_METHODS:
+        listed = hmos(conn)
+        if listed and account not in listed:
+            return None
+        return method, account
     return method, "GCash" if method == "gcash" else ""
 
 
 def pay_label(method: str, account: str = "") -> str:
     label = PAYMENT_METHODS.get(method, "Account credit" if method == CREDIT_METHOD else
                                 "Paid in MyMedsPH" if method == LEGACY_METHOD else method)
-    return f"{label} – {account}" if account and method in BANK_METHODS else label
+    return f"{label} – {account}" if account and method in ACCOUNT_METHODS else label
 
 
 def compute_totals(items: list[dict], invoice_discount: int, conn=None) -> dict:
