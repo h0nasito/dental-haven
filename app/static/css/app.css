@@ -1157,3 +1157,11 @@ td .cashier-note { margin-bottom: .3em; }
 .fu-booking.none { background: #fff6e0; }
 .fu-result { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .4rem .8rem .6rem; margin: 0 0 .8rem; }
 .fu-result legend { font-weight: 700; padding: 0 .3rem; }
+
+/* Daily collections: audit strip */
+.audit-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--line-2, #eee); flex-wrap: wrap; }
+.audit-row:first-of-type { border-top: 0; }
+.audit-actions { display: flex; gap: .5rem; align-items: flex-start; }
+.audit-actions details > summary { list-style: none; cursor: pointer; }
+.audit-actions details > summary::-webkit-details-marker { display: none; }
+.audit-actions details[open] form { margin-top: .5rem; min-width: 16rem; }

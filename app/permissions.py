@@ -158,6 +158,7 @@ CATALOG: list[Perm] = [
     # Reports
     Perm("reports.sales", "View sales, collections and balances reports", "Reports"),
     Perm("collections.daily", "View the daily collections list and daily collection report (one day at a time, for cashier auditing)", "Reports"),
+    Perm("collections.audit", "Mark a branch's daily collections as audited and cleared (and reopen them)", "Reports"),
     Perm("reports.operations", "View appointment, lead and visit reports", "Reports"),
     Perm("reports.export", "Export authorised reports to CSV", "Reports"),
     # People

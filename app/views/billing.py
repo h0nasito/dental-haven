@@ -1240,10 +1240,69 @@ def collections_day():
         audit.record("report_exported", "report", None, f"Daily collections {d.isoformat()}")
         return Response(buf.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition": f"attachment; filename=collections-{d.isoformat()}.csv"})
-    return render_template("staff/billing/collections_day.html", d=d, rows=shown, all_total=sum(r["amount"] for r in rows), n_all=len(rows),
+    return render_template("staff/billing/collections_day.html", d=d, rows=shown, audits=_day_audits(conn, ids, d), all_total=sum(r["amount"] for r in rows), n_all=len(rows),
                            total=sum(r["amount"] for r in shown), methods=sorted(methods.values(), key=lambda m: -m["amount"]), method=method,
                            branches=branches_for_user(g.user), branch=to_int(request.args.get("branch")),
                            missing_proof=sum(1 for r in rows if r.get("needs_proof") and not r.get("proof_id")))
+
+
+def _day_audits(conn, ids, d) -> list[dict]:
+    """Audit status of each branch shown, for one day. 'changed' = payments were added, voided or edited after clearing."""
+    out = []
+    for b in conn.all(f"SELECT id, name FROM branches WHERE id IN ({','.join('?' for _ in ids) or 'NULL'}) ORDER BY sort_order", tuple(ids)):
+        rows = collection_list(conn, [b["id"]], d, d)
+        total, n = sum(r["amount"] for r in rows), len(rows)
+        a = conn.one("SELECT a.*, u.name AS by_name, r.name AS reopened_name FROM collection_audits a LEFT JOIN users u ON u.id = a.cleared_by "
+                     "LEFT JOIN users r ON r.id = a.reopened_by WHERE a.branch_id = ? AND a.day = ?", (b["id"], d.isoformat()))
+        a = dict(a) if a else None
+        out.append({"branch_id": b["id"], "branch": b["name"], "total": total, "n": n, "audit": a,
+                    "cleared": bool(a and a["status"] == "cleared"),
+                    "changed": bool(a and a["status"] == "cleared" and (a["total_cents"] != total or a["n"] != n))})
+    return out
+
+
+@bp.route("/reports/collections-day/audit", methods=["POST"])
+@require("collections.audit")
+def collections_audit():
+    """Mark one branch's day as audited and cleared, or reopen it (with a reason)."""
+    conn = get_db()
+    d = parse_date(request.form.get("date"))
+    bid = to_int(request.form.get("branch_id"))
+    if not d or d > today() or not bid or bid not in g.user.branch_ids:
+        abort(400)
+    action = request.form.get("action")
+    back = redirect(url_for("billing.collections_day", date=d.isoformat(), branch=to_int(request.form.get("branch")) or None))
+    branch = conn.one("SELECT name FROM branches WHERE id = ?", (bid,))
+    existing = conn.one("SELECT * FROM collection_audits WHERE branch_id = ? AND day = ?", (bid, d.isoformat()))
+    if action == "clear":
+        rows = collection_list(conn, [bid], d, d)
+        total, n = sum(r["amount"] for r in rows), len(rows)
+        note = clean(request.form.get("note"), 300) or None
+        vals = {"status": "cleared", "total_cents": total, "n": n, "note": note, "cleared_by": g.user.id, "cleared_at": now_str(),
+                "reopened_by": None, "reopened_at": None, "reopen_reason": None}
+        with conn.transaction():
+            if existing:
+                conn.update("collection_audits", existing["id"], vals)
+                aid = existing["id"]
+            else:
+                aid = conn.insert("collection_audits", {"branch_id": bid, "day": d.isoformat(), **vals})
+        audit.record("collections_cleared", "collection_audit", aid, f"Daily collections {d.isoformat()} audited and cleared",
+                     {"total_cents": total, "payments": n, "note": note}, bid)
+        flash(f"{branch['name']}, {d.strftime('%b %d, %Y')}: marked as audited and cleared.", "success")
+    elif action == "reopen":
+        reason = clean(request.form.get("reason"), 300)
+        if not existing or existing["status"] != "cleared":
+            flash("This day is not cleared.", "error")
+            return back
+        if not reason:
+            flash("Give a reason for reopening.", "error")
+            return back
+        conn.update("collection_audits", existing["id"], {"status": "reopened", "reopened_by": g.user.id, "reopened_at": now_str(), "reopen_reason": reason})
+        audit.record("collections_reopened", "collection_audit", existing["id"], f"Daily collections {d.isoformat()} reopened", {"reason": reason}, bid)
+        flash(f"{branch['name']}, {d.strftime('%b %d, %Y')}: reopened. It needs to be audited again.", "success")
+    else:
+        abort(400)
+    return back
 
 
 @bp.route("/reports/daily-collection", methods=["GET", "POST"])

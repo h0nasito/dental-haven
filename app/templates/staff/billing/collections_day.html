@@ -8,6 +8,26 @@
 <div class="field"><label for="cd-b">Branch</label><select id="cd-b" name="branch"><option value="">{{ 'Selected branch' if current_user.active_branch_id else 'All my branches' }}</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>
 <div class="field"><label for="cd-m">Payment method</label><select id="cd-m" name="method"><option value="">All methods</option>{% for m in methods %}<option value="{{ m.method }}" {{ 'selected' if method == m.method }}>{{ m.method }}</option>{% endfor %}</select></div>
 <button class="btn btn-secondary">Show</button></form>
+<div class="card audit-strip" style="margin-bottom:1rem"><h2 style="margin-top:0">Audit</h2>
+{% for a in audits %}<div class="audit-row">
+<div><strong>{{ a.branch }}</strong> · {{ a.total|peso }}, {{ a.n }} payment{{ 's' if a.n != 1 }}<br>
+{% if a.cleared and a.changed %}<span class="badge badge-red">Changed after clearing</span> <small>Cleared by {{ a.audit.by_name }} on {{ a.audit.cleared_at|dt }} at {{ a.audit.total_cents|peso }}, {{ a.audit.n }} payment{{ 's' if a.audit.n != 1 }}. A payment was added, voided or edited since; check it again.</small>
+{% elif a.cleared %}<span class="badge badge-green">✓ Audited &amp; cleared</span> <small>by {{ a.audit.by_name }} on {{ a.audit.cleared_at|dt }}{% if a.audit.note %} · “{{ a.audit.note }}”{% endif %}</small>
+{% elif a.audit and a.audit.status == 'reopened' %}<span class="badge badge-amber">Reopened</span> <small>by {{ a.audit.reopened_name }} on {{ a.audit.reopened_at|dt }}: {{ a.audit.reopen_reason }}. Not yet audited again.</small>
+{% else %}<span class="badge badge-amber">Not yet audited</span>{% endif %}</div>
+{% if current_user.can('collections.audit') %}<div class="audit-actions">
+{% if not a.cleared or a.changed %}<details><summary class="btn btn-primary btn-sm">{{ 'Audit again & clear' if a.changed else 'Mark as audited & cleared' }}</summary>
+<form method="post" action="{{ url_for('billing.collections_audit') }}" class="stack" data-confirm="Mark {{ a.branch }}, {{ d|date }} as audited and cleared at {{ a.total|peso }} ({{ a.n }} payment{{ 's' if a.n != 1 }})?">{{ csrf() }}
+<input type="hidden" name="date" value="{{ d.isoformat() }}"><input type="hidden" name="branch_id" value="{{ a.branch_id }}"><input type="hidden" name="branch" value="{{ branch or '' }}"><input type="hidden" name="action" value="clear">
+<label>Note (optional)<input name="note" maxlength="300" placeholder="e.g. Cash counted, GCash and bank matched"></label>
+<button class="btn btn-primary btn-sm">Confirm: audited &amp; cleared</button></form></details>{% endif %}
+{% if a.cleared %}<details><summary class="btn btn-secondary btn-sm">Reopen</summary>
+<form method="post" action="{{ url_for('billing.collections_audit') }}" class="stack">{{ csrf() }}
+<input type="hidden" name="date" value="{{ d.isoformat() }}"><input type="hidden" name="branch_id" value="{{ a.branch_id }}"><input type="hidden" name="branch" value="{{ branch or '' }}"><input type="hidden" name="action" value="reopen">
+<label>Reason<input name="reason" maxlength="300" required></label><button class="btn btn-secondary btn-sm">Reopen</button></form></details>{% endif %}
+</div>{% endif %}
+</div>{% endfor %}
+</div>
 <div class="grid grid-4" style="margin-bottom:1rem">
 <div class="stat"{% if not method %} style="border:2px solid var(--navy)"{% endif %}><div class="label"><a href="{{ url_for('billing.collections_day', date=d.isoformat(), branch=branch or None) }}">Total, all methods</a></div><div class="value">{{ all_total|peso }}</div><div class="sub">{{ n_all }} payment{{ 's' if n_all != 1 }}</div></div>
 {% for m in methods %}<div class="stat"{% if method == m.method %} style="border:2px solid var(--navy)"{% endif %}><div class="label"><a href="{{ url_for('billing.collections_day', date=d.isoformat(), branch=branch or None, method=m.method) }}">{{ m.method }}</a></div><div class="value">{{ m.amount|peso }}</div><div class="sub">{{ m.n }} payment{{ 's' if m.n != 1 }}</div></div>{% endfor %}
