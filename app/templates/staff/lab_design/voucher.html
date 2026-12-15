@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}{{ v.number }}{% endblock %}
+{% block body %}
+<main id="main" class="print-sheet" style="max-width:860px">
+<div class="no-print row between" style="margin-bottom:1rem;flex-wrap:wrap;gap:.5rem"><a href="{{ url_for('lab_design.index', show='paid') }}">← Outsourced design</a>
+<span class="row" style="gap:.5rem">{% if v.status == 'issued' %}<a class="btn btn-primary btn-sm" href="{{ url_for('lab_design.voucher_receipt', voucher_id=v.id) }}">⬇ Payment receipt for the designer (PDF)</a>{% endif %}<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print voucher</button></span></div>
+{% for m in get_flashed_messages(with_categories=true) %}<div class="no-print flash flash-{{ m[0] }}">{{ m[1] }}</div>{% endfor %}
+{% if v.status == 'void' %}<div class="watermark">VOID</div><div class="no-print flash flash-error">Voided {{ v.voided_at|dt }}: {{ v.void_reason }}</div>{% endif %}
+<div class="row between" style="flex-wrap:nowrap;align-items:flex-start;gap:2rem">
+<div><img src="{{ url_for('static', filename='img/logo.png') }}" alt="" width="60" height="40"><h2 class="mb-0">{{ lab.name }}</h2><p class="muted">{{ lab.address }}{% if lab.phone %}<br>{{ lab.phone }}{% endif %}</p></div>
+<div style="text-align:right;flex:none"><h2 class="mb-0">Payment voucher</h2><p>No. <strong>{{ v.number }}</strong><br>Date: {{ v.issued_on|date }}</p></div></div>
+<p style="font-size:1.05rem;line-height:1.7">Pay to <strong>{{ v.vendor }}</strong>{% if v.vendor_contact %} ({{ v.vendor_contact }}){% endif %} the amount of <strong>{{ v.total_cents|peso }}</strong>
+by {{ pay_label }}{% if v.reference %} (ref. {{ v.reference }}){% endif %}, for the design of {{ v.units }} unit{{ 's' if v.units != 1 }} listed below{% if v.period_from %}, delivered and accepted {{ v.period_from|date }} – {{ v.period_to|date }}{% endif %}.</p>
+{% if jobs %}<table><thead><tr><th class="num">#</th><th>Patient</th><th>Dentist · clinic</th><th>Case</th><th>Material</th><th class="num">Units</th><th>Sent</th><th>Target</th><th>Delivered</th><th class="num">Per unit</th><th class="num">Amount</th></tr></thead><tbody>
+{% for j in jobs %}<tr><td class="num">{{ loop.index }}</td><td>{{ short_name(j.patient_name) }}</td><td>{{ j.dentist_name or '—' }}{% if j.clinic_name %}<br><small>{{ j.clinic_name }}</small>{% endif %}</td>
+<td>{{ j.case_type }}{% if j.teeth %} #{{ j.teeth }}{% endif %}{% if j.service %}<br><small>{{ j.service }}</small>{% endif %}{% if j.rush %}<br><small><strong>Rush</strong> + {{ j.rush_cents|peso }}</small>{% endif %}</td><td>{{ j.material or '—' }}</td><td class="num">{{ j.units }}</td>
+<td class="nowrap">{{ j.sent_on|date }}</td><td class="nowrap">{{ j.target_on|date if j.target_on else '—' }}</td><td class="nowrap">{{ j.delivered_on|date }}</td>
+<td class="num">{{ j.rate_cents|peso }}</td><td class="num">{{ j.amount_cents|peso }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td colspan="5"><strong>Total</strong></td><td class="num"><strong>{{ v.units }}</strong></td><td colspan="4"></td><td class="num"><strong>{{ v.total_cents|peso }}</strong></td></tr></tfoot></table>{% endif %}
+{% if v.notes %}<p>Notes: {{ v.notes }}</p>{% endif %}
+<p class="mt-1" style="font-size:.85rem">Received the amount above in full payment for the designs listed. <strong>This is a payment voucher, not a BIR official receipt.</strong></p>
+<div class="row between" style="margin-top:3rem;gap:2rem;flex-wrap:nowrap">
+<div style="border-top:1px solid #999;padding-top:.3rem;min-width:220px">Prepared by: {{ v.by_name or '' }}</div>
+<div style="border-top:1px solid #999;padding-top:.3rem;min-width:220px">Approved by</div>
+<div style="border-top:1px solid #999;padding-top:.3rem;min-width:240px">Received by (designer): signature over printed name &amp; date</div></div>
+<div class="no-print card" style="margin-top:2rem">
+<h2 style="margin-top:0">Send the receipt to the designer</h2>
+{% if v.status == 'issued' %}<ol class="muted" style="margin-top:0"><li>Pay the designer (GCash, bank, cash).</li><li>Upload the screenshot of the payment below (optional; it's added to the receipt).</li><li>Download the <strong>payment receipt PDF</strong> and send it to the designer (Messenger, Viber, email).</li></ol>
+<p><a class="btn btn-primary btn-sm" href="{{ url_for('lab_design.voucher_receipt', voucher_id=v.id) }}">⬇ Payment receipt (PDF)</a>
+{% if v.proof_stored %} <span class="badge badge-green">Proof of payment added</span> <a href="{{ url_for('lab_design.voucher_file', voucher_id=v.id, kind='proof') }}" target="_blank" rel="noopener">View</a>{% endif %}</p>
+<form method="post" enctype="multipart/form-data" class="toolbar">{{ csrf() }}<input type="hidden" name="action" value="proof">
+<div class="field"><label for="vp-f">{{ 'Replace the' if v.proof_stored else 'Add the' }} proof of payment (GCash or bank screenshot)</label><input id="vp-f" type="file" name="proof" accept="image/*,application/pdf" required></div><button class="btn btn-secondary btn-sm">Save proof</button></form>
+<hr>{% endif %}
+{% if v.signed_stored %}<p><span class="badge badge-green">Signed copy saved</span> <a href="{{ url_for('lab_design.voucher_file', voucher_id=v.id, kind='signed') }}" target="_blank" rel="noopener">View signed voucher</a></p>{% endif %}
+{% if v.status == 'issued' %}<form method="post" enctype="multipart/form-data" class="toolbar">{{ csrf() }}<input type="hidden" name="action" value="signed">
+<div class="field"><label for="vs-f">{{ 'Replace the' if v.signed_stored else 'Upload the' }} picture of the voucher signed by the designer</label><input id="vs-f" type="file" name="signed" accept="image/*,application/pdf" required></div><button class="btn btn-secondary btn-sm">Save signed copy</button></form>
+<details class="mt-1"><summary>Void this voucher</summary><form method="post" class="toolbar mt-1">{{ csrf() }}<input type="hidden" name="action" value="void"><div class="field"><label for="vv-r">Reason</label><input id="vv-r" name="reason" maxlength="200" required></div><button class="btn btn-secondary btn-sm">Void voucher</button></form>
+<p class="muted"><small>Its cases go back to “Delivered, not paid”, and its lab expense is voided too.</small></p></details>{% endif %}
+</div>
+</main>
+{% endblock %}

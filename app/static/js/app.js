@@ -1987,3 +1987,62 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     if (ev.persisted) document.querySelectorAll('form[data-sending]').forEach(unlock);   // came back with the Back button
   });
 })();
+
+/* Outsourced design: fill the form from a lab case, the designer's price list, the rush fee, and the running total */
+(function () {
+  var GUESS = [[/implant/i, /implant/i], [/smile|full crown/i, /smile|full crown/i], [/dsd|smile design/i, /dsd|smile design/i],
+               [/veneer|inlay|onlay/i, /veneer|inlay|onlay/i], [/crown|bridge|zirconia|endocrown/i, /crown and bridge|crown & bridge|crown/i]];
+  document.querySelectorAll('[data-design-form]').forEach(function (form) {
+    var data = {}; try { data = JSON.parse((form.querySelector('[data-design-services]') || {}).textContent || '{}'); } catch (e) {}
+    var src = form.querySelector('[data-design-source]'), vendor = form.querySelector('[data-design-vendor]'), svc = form.querySelector('[data-design-service]');
+    var rate = form.querySelector('[data-design-rate]'), units = form.querySelector('[data-design-units]'), out = form.querySelector('[data-design-total]');
+    var rush = form.querySelector('[data-design-rush]'), rushBox = form.querySelector('[data-design-rushbox]'), rushFee = form.querySelector('[data-design-rushfee]');
+    var caseIn = form.querySelector('[data-design="case"]');
+    function peso(n) { return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function current() { var list = data[vendor && vendor.value] || []; return list.filter(function (x) { return String(x.id) === svc.value; })[0]; }
+    function total() {
+      if (!out) return;
+      var r = parseFloat((rate.value || '').replace(/,/g, '')), u = parseInt(units.value, 10);
+      var f = rush && rush.checked ? (parseFloat((rushFee.value || '').replace(/,/g, '')) || 0) : 0;
+      out.textContent = (r >= 0 && u > 0) ? u + ' unit' + (u === 1 ? '' : 's') + ' × ' + peso(r) + (f ? ' + rush ' + peso(f) : '') + ' = ' + peso(r * u + f) : '';
+    }
+    function fillServices(keep) {
+      var list = data[vendor && vendor.value] || [], sel = keep || svc.dataset.selected || '';
+      svc.innerHTML = '';
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = vendor && vendor.value ? (list.length ? '— Choose —' : 'No price list yet') : '— Choose the designer first —'; svc.appendChild(o0);
+      list.forEach(function (x) { var o = document.createElement('option'); o.value = x.id; o.textContent = x.name + ' · ' + peso(x.rate) + '/unit'; if (String(x.id) === String(sel)) o.selected = true; svc.appendChild(o); });
+    }
+    function guess() {
+      var list = data[vendor && vendor.value] || [], c = caseIn && caseIn.value || '';
+      if (!c || svc.value) return;
+      for (var i = 0; i < GUESS.length; i++) {
+        if (!GUESS[i][0].test(c)) continue;
+        var hit = list.filter(function (x) { return GUESS[i][1].test(x.name); })[0];
+        if (hit) { svc.value = String(hit.id); applyService(); return; }
+      }
+    }
+    function applyService() {
+      var x = current(); if (!x) return;
+      if (!rate.dataset.touched) rate.value = x.rate.toFixed(2);
+      if (rushFee && !rushFee.dataset.touched) rushFee.value = x.rush ? x.rush.toFixed(2) : '';
+      total();
+    }
+    if (svc) { fillServices(); svc.addEventListener('change', applyService); }
+    if (src) src.addEventListener('change', function () {
+      var o = src.selectedOptions[0];
+      if (!o || !o.value) return;
+      ['patient', 'dentist', 'clinic', 'case', 'teeth', 'units', 'material'].forEach(function (k) {
+        var el = form.querySelector('[data-design="' + k + '"]');
+        if (el && o.dataset[k] !== undefined && o.dataset[k] !== '') el.value = o.dataset[k];
+      });
+      guess(); total();
+    });
+    if (vendor) vendor.addEventListener('change', function () { svc.dataset.selected = ''; fillServices(); guess(); });
+    if (caseIn) caseIn.addEventListener('change', guess);
+    if (rate) rate.addEventListener('input', function () { rate.dataset.touched = '1'; total(); });
+    if (rushFee) rushFee.addEventListener('input', function () { rushFee.dataset.touched = '1'; total(); });
+    if (rush) rush.addEventListener('change', function () { if (rushBox) rushBox.hidden = !rush.checked; if (rush.checked && !rushFee.value) applyService(); total(); });
+    if (units) units.addEventListener('input', total);
+    total();
+  });
+})();

@@ -1,0 +1,53 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import csrf %}
+{% from "staff/lab_design/_form.html" import job_fields %}
+{% block page_title %}Outsourced design{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Outsourced design</h1><p>Cases sent to an outside designer for the design only, paid per unit. When the design arrives, mark it delivered; then pay the designer with a payment voucher.</p></div>
+<div class="row" style="gap:.5rem">{% if can_pay %}<a class="btn btn-secondary btn-sm" href="{{ url_for('lab_design.designers') }}">Designers &amp; prices</a>{% endif %}
+<a class="btn btn-secondary btn-sm" href="{{ url_for('lab_design.index', format='csv', show=show, vendor=vendor_id or None, q=q or None, **{'from': start.isoformat() if start else None, 'to': end.isoformat() if end else None}) }}">CSV</a></div></div>
+{% set active = 'design' %}{% include "staff/lab_works/_nav.html" %}
+<div class="grid grid-3" style="margin-bottom:1rem">
+<a class="stat" href="{{ url_for('lab_design.index', show='open') }}"><div class="label">With the designer</div><div class="value">{{ counts.open or 0 }}</div>{% if counts.late %}<div class="sub text-warn">{{ counts.late }} past the target date</div>{% endif %}</a>
+<a class="stat" href="{{ url_for('lab_design.index', show='unpaid') }}"><div class="label">Delivered, not yet paid</div><div class="value">{{ (counts.unpaid_amt or 0)|peso }}</div><div class="sub">{{ counts.unpaid or 0 }} case{{ 's' if counts.unpaid != 1 }}, {{ counts.unpaid_units or 0 }} unit{{ 's' if counts.unpaid_units != 1 }}</div></a>
+</div>
+{% if not vendors %}<div class="notice">No designers yet. {% if can_pay %}<a href="{{ url_for('lab_design.designers') }}">Add the designer and their price per unit</a> first.{% else %}Ask someone who handles lab billing to add the designer and price per unit.{% endif %}</div>{% endif %}
+<details class="card" {% if form %}open{% endif %} style="margin-bottom:1rem"><summary><strong>+ Send a case for design</strong></summary>
+<form method="post" class="form-grid mt-1" data-design-form>{{ csrf() }}
+{{ job_fields(form, vendors, sources, types, materials, labs, today, services_json) }}
+<div style="grid-column:1/-1"><button class="btn btn-primary">Save case</button></div></form></details>
+<form class="toolbar" method="get">
+<div class="field"><label for="df-s">Show</label><select id="df-s" name="show">{% for k, label in [('open', 'With the designer'), ('unpaid', 'Delivered, not paid'), ('paid', 'Paid'), ('cancelled', 'Cancelled'), ('all', 'All')] %}<option value="{{ k }}" {{ 'selected' if show == k }}>{{ label }}</option>{% endfor %}</select></div>
+{% if show == 'unpaid' %}<div class="field"><label for="df-p">Cutoff (delivered)</label><select id="df-p" name="period"><option value="">Any date</option>{% for c in cutoffs %}<option value="{{ c.key }}" {{ 'selected' if period and period.key == c.key }}>{{ c.label }}</option>{% endfor %}</select></div>{% endif %}
+<div class="field"><label for="df-v">Designer</label><select id="df-v" name="vendor"><option value="">All</option>{% for v in vendors %}<option value="{{ v.id }}" {{ 'selected' if vendor_id == v.id }}>{{ v.name }}</option>{% endfor %}</select></div>
+<div class="field"><label for="df-f">Sent from</label><input id="df-f" type="date" name="from" value="{{ start.isoformat() if start else '' }}"></div>
+<div class="field"><label for="df-t">to</label><input id="df-t" type="date" name="to" value="{{ end.isoformat() if end else '' }}"></div>
+<div class="field grow"><label for="df-q">Search</label><input id="df-q" name="q" value="{{ q }}" placeholder="Patient, dentist or clinic"></div>
+<button class="btn btn-secondary">Show</button></form>
+{% set paying = can_pay and show == 'unpaid' and jobs %}
+{% if paying %}<form method="post" action="{{ url_for('lab_design.voucher_create') }}" data-confirm="Make a payment voucher for the ticked cases?">{{ csrf() }}{% endif %}
+<div class="card"><div class="table-wrap"><table><thead><tr>{% if paying %}<th><span class="sr-only">Pay</span></th>{% endif %}<th class="num">#</th><th>Patient</th><th>Case</th><th class="num">Units</th><th>Designer</th><th>Sent</th><th>Target</th><th>Delivered</th><th class="num">Amount</th></tr></thead><tbody>
+{% for j in jobs %}<tr>{% if paying %}<td><input type="checkbox" name="job_id" value="{{ j.id }}" aria-label="Pay case {{ loop.index }}" data-vendor="{{ j.vendor_id }}" {% if period and vendor_id %}checked{% endif %}></td>{% endif %}
+<td class="num muted">{{ loop.index }}</td>
+<td><a href="{{ url_for('lab_design.job', job_id=j.id) }}"><strong>{{ j.patient_name }}</strong></a><br><small class="muted">{{ j.dentist_name or '—' }}{% if j.clinic_name %} · {{ j.clinic_name }}{% endif %}</small></td>
+<td>{{ j.case_type }}{% if j.teeth %} <small class="muted">#{{ j.teeth }}</small>{% endif %}{% if j.rush %} <span class="badge badge-red">Rush</span>{% endif %}{% if j.material %}<br><small class="muted">{{ j.material }}</small>{% endif %}{% if j.service %}<br><small class="muted">{{ j.service }}</small>{% endif %}</td>
+<td class="num">{{ j.units }}</td><td>{{ j.vendor }}</td>
+<td class="nowrap">{{ j.sent_on|date }}</td>
+<td class="nowrap">{% if j.target_on %}{{ j.target_on|date }}{% if j.status == 'sent' and j.target_on < today.isoformat() %}<br><span class="badge badge-red">Late</span>{% elif j.status == 'sent' and j.target_on == today.isoformat() %}<br><span class="badge badge-amber">Due today</span>{% endif %}{% else %}—{% endif %}</td>
+<td class="nowrap">{% if j.status == 'cancelled' %}<span class="badge">Cancelled</span>{% elif j.delivered_on %}{{ j.delivered_on|date }}{% else %}
+<form method="post" action="{{ url_for('lab_design.job', job_id=j.id) }}" class="row" style="gap:.25rem;flex-wrap:nowrap">{{ csrf() }}<input type="hidden" name="action" value="delivered"><input type="hidden" name="next" value="{{ request.full_path }}"><input type="date" name="delivered_on" value="{{ today.isoformat() }}" aria-label="Date delivered" style="width:9.5rem"><button class="btn btn-secondary btn-sm">Delivered</button></form>{% endif %}</td>
+<td class="num">{{ j.amount_cents|peso }}<br><small class="muted">{{ j.rate_cents|peso }}/unit{% if j.rush %} + rush {{ j.rush_cents|peso }}{% endif %}</small>{% if j.voucher_id %}<br>{% if can_pay %}<a class="badge badge-green" href="{{ url_for('lab_design.voucher', voucher_id=j.voucher_id) }}">Paid · {{ j.voucher_no }}</a>{% else %}<span class="badge badge-green">Paid</span>{% endif %}{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ 10 if paying else 9 }}" class="empty">No cases here.</td></tr>{% endfor %}</tbody>
+{% if jobs %}<tfoot><tr>{% if paying %}<td></td>{% endif %}<td colspan="3">Total · {{ jobs|length }} case{{ 's' if jobs|length != 1 }}</td><td class="num">{{ total_units }}</td><td colspan="4"></td><td class="num">{{ total_amount|peso }}</td></tr></tfoot>{% endif %}</table></div></div>
+{% if paying %}<div class="card mt-1"><h2 style="margin-top:0">Pay the designer</h2>{% if period %}<input type="hidden" name="period" value="{{ period.key }}">{% endif %}
+<p class="muted">{% if period and vendor_id %}All cases delivered {{ period.label }} are ticked.{% else %}Tip: choose the <strong>cutoff</strong> and the <strong>designer</strong> above to tick a whole pay period (1st–15th or 16th–end of the month).{% endif %} Tick the delivered cases of <strong>one designer</strong>, then make the voucher. Print it and have the designer sign it as received. It is also saved as a lab expense (Outsourced design).</p>
+<div class="form-grid"><div class="field"><label for="pv-d">Voucher date</label><input id="pv-d" type="date" name="issued_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}"></div>
+<div class="field"><label for="pv-m">Paid with</label><select id="pv-m" name="paid_with" required>{% for k, label in pay_options %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></div>
+<div class="field"><label for="pv-r">Reference</label><input id="pv-r" name="reference" maxlength="80" placeholder="e.g. GCash ref no."></div>
+<div class="field"><label for="pv-n">Notes</label><input id="pv-n" name="notes" maxlength="300"></div></div>
+<button class="btn btn-primary mt-1">Make payment voucher</button></div></form>
+{% elif can_pay and show != 'unpaid' and counts.unpaid %}<p class="mt-1"><a href="{{ url_for('lab_design.index', show='unpaid') }}">Pay the designer for delivered cases →</a></p>{% endif %}
+{% if vouchers %}<div class="card mt-1"><h2 style="margin-top:0">Recent payment vouchers</h2><div class="table-wrap"><table><thead><tr><th>Voucher</th><th>Date</th><th>Designer</th><th class="num">Units</th><th class="num">Total</th><th></th></tr></thead><tbody>
+{% for v in vouchers %}<tr {% if v.status == 'void' %}style="opacity:.6"{% endif %}><td><a href="{{ url_for('lab_design.voucher', voucher_id=v.id) }}">{{ v.number }}</a></td><td>{{ v.issued_on|date }}</td><td>{{ v.vendor }}</td><td class="num">{{ v.units }}</td><td class="num">{{ v.total_cents|peso }}</td>
+<td>{% if v.status == 'void' %}<span class="badge badge-red">Voided</span>{% elif v.signed_stored %}<span class="badge badge-green">Signed copy</span>{% else %}<span class="badge badge-amber">Not signed yet</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% endblock %}

@@ -20,7 +20,7 @@ from .lab_works import _in, _lab_ids, _need, lab_display, lab_parse_pay, lab_pay
 
 bp = Blueprint("lab_expenses", __name__, url_prefix="/staff/lab/expenses")
 
-CATEGORIES = ["Lab materials & supplies", "Zirconia, e.max & CAD/CAM materials", "Outsourced lab work", "Equipment & tools",
+CATEGORIES = ["Lab materials & supplies", "Zirconia, e.max & CAD/CAM materials", "Outsourced lab work", "Outsourced design", "Equipment & tools",
               "Repairs & maintenance", "Rent", "Electricity", "Water", "Internet & phone", "Courier & delivery",
               "Transportation", "Salaries & wages", "Office supplies", "Food & meals", "Taxes, permits & licenses",
               "Miscellaneous"]

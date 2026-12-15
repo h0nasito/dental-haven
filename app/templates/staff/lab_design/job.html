@@ -1,0 +1,21 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import csrf %}
+{% from "staff/lab_design/_form.html" import job_fields %}
+{% block page_title %}Outsourced design · {{ j.patient_name }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('lab_design.index') }}">← Outsourced design</a></p>
+<div class="page-head"><div><h1>{{ j.case_type }} · {{ j.patient_name }}</h1>
+<p>{% if j.voucher_id %}<span class="badge badge-green">Paid</span>{% elif j.status == 'cancelled' %}<span class="badge">Cancelled</span>{% elif j.status == 'delivered' %}<span class="badge badge-green">Design delivered {{ j.delivered_on|date }}</span> <span class="badge badge-amber">Not yet paid</span>{% else %}<span class="badge badge-amber">With the designer</span>{% if j.target_on and j.target_on < today.isoformat() %} <span class="badge badge-red">Late</span>{% endif %}{% endif %}
+· {{ j.units }} unit{{ 's' if j.units != 1 }} × {{ j.rate_cents|peso }}{% if j.rush %} + rush {{ j.rush_cents|peso }}{% endif %} = <strong>{{ j.amount_cents|peso }}</strong></p></div></div>
+{% if voucher %}<div class="notice">Paid with voucher <a href="{{ url_for('lab_design.voucher', voucher_id=voucher.id) }}" {% if not (current_user.is_super_admin or current_user.can('lab.billing')) %}aria-disabled="true"{% endif %}>{{ voucher.number }}</a> on {{ voucher.issued_on|date }}. To change this case, void the voucher first.</div>
+<div class="card"><dl class="kv"><dt>Designer</dt><dd>{{ (vendors|selectattr('id', 'equalto', j.vendor_id)|first).name }}</dd><dt>Dentist</dt><dd>{{ j.dentist_name or '—' }}</dd><dt>Clinic</dt><dd>{{ j.clinic_name or '—' }}</dd>
+<dt>Design service</dt><dd>{{ j.service or '—' }}{% if j.rush %} · rush{% endif %}</dd><dt>Teeth</dt><dd>{{ j.teeth or '—' }}</dd><dt>Material</dt><dd>{{ j.material or '—' }}</dd><dt>Sent</dt><dd>{{ j.sent_on|date }}</dd><dt>Target</dt><dd>{{ j.target_on|date if j.target_on else '—' }}</dd><dt>Delivered</dt><dd>{{ j.delivered_on|date if j.delivered_on else '—' }}</dd>{% if j.notes %}<dt>Notes</dt><dd>{{ j.notes }}</dd>{% endif %}</dl></div>
+{% else %}
+<div class="card"><form method="post" class="form-grid" data-design-form>{{ csrf() }}<input type="hidden" name="action" value="save">
+{{ job_fields(form, vendors, sources, types, materials, [], today, services_json) }}
+<div style="grid-column:1/-1"><button class="btn btn-primary">Save</button></div></form></div>
+<div class="row mt-1" style="gap:.5rem">
+{% if j.status == 'cancelled' %}<form method="post">{{ csrf() }}<button class="btn btn-secondary btn-sm" name="action" value="reopen">Reopen</button></form>
+{% else %}<details><summary class="btn btn-ghost btn-sm">Cancel this case</summary><form method="post" class="toolbar mt-1">{{ csrf() }}<input type="hidden" name="action" value="cancel"><div class="field"><label for="dj-cr">Reason</label><input id="dj-cr" name="reason" maxlength="200" required></div><button class="btn btn-secondary btn-sm">Cancel case</button></form></details>{% endif %}
+</div>{% endif %}
+{% endblock %}

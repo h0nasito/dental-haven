@@ -123,6 +123,7 @@
       {% call section('Cases') %}
         {{ nav('labs.index', 'Branch cases', 'labs.') }}
         {% if nav_lab_works %}{{ nav('lab_works.works', 'Outside clinic works', 'lab_works.work') }}{{ nav('lab_works.clients', 'Partner clinics', 'lab_works.clients') }}{% endif %}
+        {{ nav('lab_design.index', 'Outsourced design', 'lab_design.') }}
       {% endcall %}
       {% call section('Services & prices') %}
         {{ nav('lab_works.services', 'Lab services', 'lab_works.services') }}{{ nav('lab_works.prices', 'Lab price list', 'lab_works.prices') }}

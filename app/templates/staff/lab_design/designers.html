@@ -1,0 +1,34 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import csrf %}
+{% block page_title %}Designers & prices{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('lab_design.index') }}">← Outsourced design</a></p>
+<div class="page-head"><div><h1>Designers &amp; prices</h1><p>Who you send cases to for design, and each designer's price list: price per unit for each kind of design, and the extra fee per rush case. The price fills in when a case is added and can still be changed on that case.</p></div></div>
+{% for d in rows %}<div class="card" id="designer-{{ d.id }}" style="margin-bottom:1rem{% if not d.active %};opacity:.7{% endif %}">
+<div class="row between" style="flex-wrap:wrap;gap:.5rem"><div><h2 style="margin:0">{{ d.name }}{% if not d.active %} <span class="badge">Hidden</span>{% endif %}</h2>
+<small class="muted">{{ d.contact or 'No contact saved' }} · {{ d.jobs }} case{{ 's' if d.jobs != 1 }} · unpaid {{ d.unpaid|peso }}</small></div>
+<div class="row" style="gap:.4rem"><details><summary class="btn btn-secondary btn-sm">Edit name</summary><form method="post" class="stack mt-1">{{ csrf() }}<input type="hidden" name="id" value="{{ d.id }}">
+<label>Name<input name="name" value="{{ d.name }}" maxlength="120" required></label><label>Contact<input name="contact" value="{{ d.contact }}" maxlength="150"></label><button class="btn btn-primary btn-sm">Save</button></form></details>
+<form method="post">{{ csrf() }}<input type="hidden" name="id" value="{{ d.id }}"><button class="btn btn-ghost btn-sm" name="action" value="{{ 'hide' if d.active else 'show' }}">{{ 'Hide' if d.active else 'Show again' }}</button></form></div></div>
+{% set svc = services.get(d.id, []) %}
+<form method="post" class="mt-1">{{ csrf() }}<input type="hidden" name="id" value="{{ d.id }}"><input type="hidden" name="action" value="prices">
+<div class="table-wrap"><table><thead><tr><th>Design service</th><th class="num">Price per unit (₱)</th><th class="num">Rush fee per case (₱)</th><th>In use</th></tr></thead><tbody>
+{% for s in svc %}<tr><td><input type="hidden" name="s_id" value="{{ s.id }}"><input name="s_name" value="{{ s.name }}" maxlength="80" aria-label="Service name" required></td>
+<td class="num"><input name="s_rate" inputmode="decimal" value="{{ '%.2f' % (s.rate_cents / 100) }}" aria-label="Price per unit for {{ s.name }}" style="max-width:8rem"></td>
+<td class="num"><input name="s_rush" inputmode="decimal" value="{{ '%.2f' % (s.rush_cents / 100) if s.rush_cents else '' }}" aria-label="Rush fee for {{ s.name }}" style="max-width:8rem"></td>
+<td><label class="check"><input type="checkbox" name="s_keep" value="{{ s.id }}" {% if s.active %}checked{% endif %}> <span class="sr-only">In use</span></label></td></tr>{% endfor %}
+{% set blanks = DEFAULT_SERVICES if not svc else [''] * 2 %}
+{% for name in blanks %}<tr><td><input type="hidden" name="s_id" value=""><input name="s_name" value="{{ name }}" maxlength="80" aria-label="New service name" placeholder="New service"></td>
+<td class="num"><input name="s_rate" inputmode="decimal" aria-label="Price per unit" placeholder="e.g. 100" style="max-width:8rem"></td>
+<td class="num"><input name="s_rush" inputmode="decimal" aria-label="Rush fee" placeholder="e.g. 1000" style="max-width:8rem"></td><td></td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted"><small>{% if not svc %}Type the prices from the designer's proposal. Rows left without a price are skipped.{% else %}Empty rows at the bottom add services. Untick “In use” to take a service off the list.{% endif %}</small></p>
+<button class="btn btn-primary btn-sm">Save price list</button></form></div>
+{% else %}<div class="card"><p class="empty">No designers yet.</p></div>{% endfor %}
+<div class="card"><h2 style="margin-top:0">Add a designer</h2>
+<form method="post" class="form-grid">{{ csrf() }}
+{% if labs|length > 1 %}<div class="field"><label for="dv-l">Laboratory</label><select id="dv-l" name="lab_id">{% for l in labs %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="field"><label for="dv-n">Name</label><input id="dv-n" name="name" maxlength="120" required placeholder="Designer or company"></div>
+<div class="field"><label for="dv-c">Contact</label><input id="dv-c" name="contact" maxlength="150" placeholder="Mobile or email (optional)"></div>
+<div style="grid-column:1/-1"><button class="btn btn-primary">Add designer</button></div></form></div>
+{% endblock %}

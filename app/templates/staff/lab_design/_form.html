@@ -1,0 +1,26 @@
+{# Case form for outsourced design: f = submitted form or the saved case #}
+{% macro job_fields(f, vendors, sources, types, materials, labs=[], today=None, services_json='{}') %}
+<script type="application/json" data-design-services>{{ services_json|safe }}</script>
+{% if sources %}<div class="field" style="grid-column:1/-1"><label for="dj-src">Fill from a lab case (optional)</label><select id="dj-src" name="source" data-design-source><option value="">— Type it in —</option>
+{% for s in sources %}<option value="{{ s.key }}" data-patient="{{ s.patient }}" data-dentist="{{ s.dentist }}" data-clinic="{{ s.clinic }}" data-case="{{ s.case_type }}" data-teeth="{{ s.teeth }}" data-units="{{ s.units }}" data-material="{{ s.material }}" {% if f.get('source') == s.key or (f.get('lab_case_id') and s.key == 'case:%s' % f.get('lab_case_id')) or (f.get('lab_work_id') and s.key == 'work:%s' % f.get('lab_work_id')) %}selected{% endif %}>{{ s.label }}</option>{% endfor %}</select></div>{% endif %}
+{% if labs|length > 1 %}<div class="field"><label for="dj-lab">Laboratory</label><select id="dj-lab" name="lab_id" required>{% for l in labs %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="field"><label for="dj-v">Designer</label><select id="dj-v" name="vendor_id" required data-design-vendor><option value="">—</option>{% for v in vendors %}<option value="{{ v.id }}" {% if f.get('vendor_id')|string == v.id|string %}selected{% endif %}>{{ v.name }}{% if not v.active %} (hidden){% endif %}</option>{% endfor %}</select></div>
+<div class="field"><label for="dj-p">Patient name</label><input id="dj-p" name="patient_name" maxlength="120" required value="{{ f.get('patient_name') or '' }}" data-design="patient"></div>
+<div class="field"><label for="dj-d">Dentist</label><input id="dj-d" name="dentist_name" maxlength="120" value="{{ f.get('dentist_name') or '' }}" data-design="dentist"></div>
+<div class="field"><label for="dj-c">Dental clinic</label><input id="dj-c" name="clinic_name" maxlength="150" value="{{ f.get('clinic_name') or '' }}" data-design="clinic"></div>
+<div class="field"><label for="dj-t">Case</label><input id="dj-t" name="case_type" list="dj-types" maxlength="80" required value="{{ f.get('case_type') or '' }}" placeholder="e.g. Crown, Veneers, Onlay" data-design="case"></div>
+<div class="field"><label for="dj-th">Teeth</label><input id="dj-th" name="teeth" maxlength="80" value="{{ f.get('teeth') or '' }}" placeholder="e.g. 11, 21" data-design="teeth"></div>
+<div class="field"><label for="dj-u">Units</label><input id="dj-u" name="units" type="number" min="1" max="99" required value="{{ f.get('units') or 1 }}" data-design="units" data-design-units></div>
+<div class="field"><label for="dj-m">Material</label><input id="dj-m" name="material" list="dj-mats" maxlength="80" value="{{ f.get('material') or '' }}" placeholder="e.g. Zirconia, Lithium disilicate" data-design="material"></div>
+<div class="field"><label for="dj-sv">Design service</label><select id="dj-sv" name="service_id" data-design-service data-selected="{{ f.get('service_id') or '' }}"><option value="">— Choose the designer first —</option></select></div>
+<div class="field"><label for="dj-r">Price per unit (₱)</label><input id="dj-r" name="rate" inputmode="decimal" value="{{ f.get('rate') or ('%.2f' % (f.get('rate_cents') / 100) if f.get('rate_cents') is not none else '') }}" placeholder="From the price list" data-design-rate></div>
+<div class="field"><label class="check" style="margin-top:1.6rem"><input type="checkbox" name="rush" value="1" data-design-rush {% if f.get('rush') in (1, '1') %}checked{% endif %}> <span>Rush case</span></label></div>
+<div class="field" data-design-rushbox {% if f.get('rush') not in (1, '1') %}hidden{% endif %}><label for="dj-rf">Rush fee for this case (₱)</label><input id="dj-rf" name="rush_fee" inputmode="decimal" value="{{ f.get('rush_fee') or ('%.2f' % (f.get('rush_cents') / 100) if f.get('rush_cents') else '') }}" data-design-rushfee></div>
+<div class="field"><label for="dj-s">Date sent</label><input id="dj-s" type="date" name="sent_on" required value="{{ f.get('sent_on') or (today.isoformat() if today else '') }}"></div>
+<div class="field"><label for="dj-g">Target date</label><input id="dj-g" type="date" name="target_on" value="{{ f.get('target_on') or '' }}"></div>
+<div class="field"><label for="dj-dl">Date delivered</label><input id="dj-dl" type="date" name="delivered_on" value="{{ f.get('delivered_on') or '' }}"><small class="muted">Leave empty until the design arrives.</small></div>
+<div class="field" style="grid-column:1/-1"><label for="dj-n">Notes</label><input id="dj-n" name="notes" maxlength="300" value="{{ f.get('notes') or '' }}"></div>
+<p class="muted" style="grid-column:1/-1" data-design-total aria-live="polite"></p>
+<datalist id="dj-types">{% for t in types %}<option value="{{ t }}">{% endfor %}</datalist>
+<datalist id="dj-mats">{% for m in materials %}<option value="{{ m }}">{% endfor %}</datalist>
+{% endmacro %}
