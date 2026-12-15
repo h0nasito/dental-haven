@@ -114,12 +114,12 @@ def _sources(conn):
     for c in conn.all(f"SELECT c.id, c.case_type, c.teeth, c.material, c.units, c.sent_on, c.due_on, p.first_name, p.last_name, u.name AS dentist, "
                       f"b.name AS branch FROM lab_cases c JOIN patients p ON p.id = c.patient_id LEFT JOIN users u ON u.id = c.dentist_id "
                       f"JOIN branches b ON b.id = c.branch_id WHERE c.lab_id IN ({_in(ids)}) AND c.status NOT IN ('cancelled') "
-                      f"ORDER BY c.id DESC LIMIT 80", ids):
+                      f"ORDER BY c.id DESC LIMIT 400", ids):
         out.append({"key": f"case:{c['id']}", "label": f"Branch case #{c['id']} · {c['first_name']} {c['last_name']} · {c['case_type']} ({c['branch']})",
                     "patient": f"{c['first_name']} {c['last_name']}", "dentist": c["dentist"] or "", "clinic": f"Dental Haven – {c['branch']}",
                     "case_type": c["case_type"], "teeth": c["teeth"] or "", "units": c["units"] or 1, "material": c["material"] or ""})
     for w in conn.all(f"SELECT id, number, clinic_name, doctor, patient_ref, case_type, teeth, units, material FROM lab_works "
-                      f"WHERE lab_id IN ({_in(ids)}) AND status != 'cancelled' ORDER BY id DESC LIMIT 80", ids):
+                      f"WHERE lab_id IN ({_in(ids)}) AND status != 'cancelled' ORDER BY id DESC LIMIT 400", ids):
         out.append({"key": f"work:{w['id']}", "label": f"Outside work {w['number']} · {w['patient_ref'] or '—'} · {w['case_type']} ({w['clinic_name']})",
                     "patient": w["patient_ref"] or "", "dentist": w["doctor"] or "", "clinic": w["clinic_name"], "case_type": w["case_type"],
                     "teeth": w["teeth"] or "", "units": w["units"] or 1, "material": w["material"] or ""})

@@ -2046,3 +2046,32 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     total();
   });
 })();
+
+/* Searchable list: <input data-select-search="#select-id"> filters that select's options as you type (every word must
+   match; also searches an option's data-search). The list is rebuilt, so it works on iPhone too. One match is picked. */
+(function () {
+  document.querySelectorAll('[data-select-search]').forEach(function (box) {
+    var sel = document.querySelector(box.getAttribute('data-select-search'));
+    if (!sel) return;
+    var countEl = box.parentNode.querySelector('[data-select-search-count]');
+    var all = Array.prototype.slice.call(sel.options), first = all[0] && !all[0].value ? all[0] : null;
+    var items = all.filter(function (o) { return o !== first; });
+    function norm(t) { return (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+    var hay = items.map(function (o) { return norm(o.textContent + ' ' + (o.dataset.search || '')); });
+    function run() {
+      var words = norm(box.value).split(/\s+/).filter(Boolean), keep = sel.value, shown = [];
+      items.forEach(function (o, i) { if (words.every(function (w) { return hay[i].indexOf(w) !== -1; })) shown.push(o); });
+      sel.innerHTML = '';
+      if (first) sel.appendChild(first);
+      shown.forEach(function (o) { sel.appendChild(o); });
+      if (words.length && shown.length === 1) {
+        if (sel.value !== shown[0].value) { sel.value = shown[0].value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+      } else if (shown.some(function (o) { return o.value === keep; })) {
+        sel.value = keep;
+      } else if (first) { sel.value = ''; }
+      if (countEl) countEl.textContent = words.length ? (shown.length ? shown.length + ' match' + (shown.length === 1 ? '' : 'es') + (shown.length === 1 ? ': filled in below' : ': pick one from the list') : 'No match') : '';
+    }
+    box.addEventListener('input', run);
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (sel.options.length > 1 && !sel.value) { sel.selectedIndex = first ? 1 : 0; sel.dispatchEvent(new Event('change', { bubbles: true })); } } });
+  });
+})();
