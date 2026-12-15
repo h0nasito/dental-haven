@@ -1165,3 +1165,12 @@ td .cashier-note { margin-bottom: .3em; }
 .audit-actions details > summary { list-style: none; cursor: pointer; }
 .audit-actions details > summary::-webkit-details-marker { display: none; }
 .audit-actions details[open] form { margin-top: .5rem; min-width: 16rem; }
+
+/* Bill lines: lab fee receipt */
+.lab-rcpt { margin: .35rem 0; }
+.lab-rcpt-file { margin-top: .25rem; }
+.lab-rcpt-up > summary { cursor: pointer; font-size: .9rem; margin-top: .3rem; }
+.lab-rcpt-up form { margin-top: .5rem; max-width: 30rem; }
+.inline-details { display: inline-block; }
+.inline-details > summary { list-style: none; cursor: pointer; display: inline; color: var(--danger, #b42318); font-size: .85rem; }
+.inline-details > summary::-webkit-details-marker { display: none; }

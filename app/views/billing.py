@@ -400,7 +400,11 @@ def invoice(invoice_id):
     manual_comm = conn.all("SELECT c.*, e.full_name AS dentist, u.name AS by_name FROM dentist_commissions c JOIN employees e ON e.id = c.employee_id "
                            "LEFT JOIN users u ON u.id = c.created_by WHERE c.invoice_id = ? AND c.status = 'valid' ORDER BY c.earned_on, c.id",
                            (invoice_id,))
-    return render_template("staff/billing/invoice.html", inv=inv, items=items, payments=payments, paid=paid, inv_dentists=inv_dentists,
+    lab_receipts: dict[int, list] = {}
+    for r in conn.all("SELECT r.id, r.invoice_item_id, r.note, r.created_at, u.name AS by_name FROM lab_fee_receipts r LEFT JOIN users u ON u.id = r.uploaded_by "
+                      "WHERE r.invoice_id = ? AND r.removed_at IS NULL ORDER BY r.id", (invoice_id,)):
+        lab_receipts.setdefault(r["invoice_item_id"], []).append(r)
+    return render_template("staff/billing/invoice.html", inv=inv, items=items, lab_receipts=lab_receipts, MAX_LAB_RECEIPTS=MAX_LAB_RECEIPTS, payments=payments, paid=paid, inv_dentists=inv_dentists,
                            proofs=proofs, PROOF_METHODS=PROOF_METHODS, MAX_PROOFS=MAX_PROOFS,
                            manual_comm=manual_comm, comm_dentists=commission_dentists(conn), comm_info=invoice_commission_info(conn, inv),
                            free_split=split_commission(conn, inv, 0) if inv["total_cents"] == 0 and inv["status"] == "issued" else None,
@@ -721,6 +725,86 @@ def payment_proof(invoice_id, payment_id):
     audit.record("payment_proof_added", "invoice", invoice_id, f"Proof of payment added ({len(names)} file{'s' if len(names) != 1 else ''})",
                  {"payment_id": payment_id}, inv["branch_id"])
     flash("Proof of payment saved.", "success")
+    return back
+
+
+MAX_LAB_RECEIPTS = 3
+
+
+@bp.route("/invoices/<int:invoice_id>/items/<int:item_id>/lab-receipt", methods=["POST"])
+@require("bills.edit", "payments.add", any_of=True)
+def lab_receipt_add(invoice_id, item_id):
+    """A photo of the lab's printed receipt for this line. The dentist signs the receipt first; the uploader confirms it."""
+    conn = get_db()
+    inv = _load_invoice(invoice_id)
+    back = redirect(url_for("billing.invoice", invoice_id=invoice_id) + f"#item-{item_id}")
+    it = conn.one("SELECT * FROM invoice_items WHERE id = ? AND invoice_id = ?", (item_id, invoice_id))
+    if not it or inv["status"] == "void":
+        abort(404)
+    if not (it["lab_fee_cents"] or it["lab_case_id"]):
+        flash("This line has no lab fee or lab case. Set them first under “Dentist, lab fee & commission”.", "error")
+        return back
+    if request.form.get("dentist_signed") != "1":
+        flash("Have the dentist sign the lab receipt first, then tick “The dentist signed this receipt” and upload it.", "error")
+        return back
+    have = conn.scalar("SELECT COUNT(*) FROM lab_fee_receipts WHERE invoice_item_id = ? AND removed_at IS NULL", (item_id,)) or 0
+    files = [x for x in request.files.getlist("receipt") if x and x.filename][:max(0, MAX_LAB_RECEIPTS - have)]
+    if not files:
+        flash(f"Take a picture of the signed lab receipt (up to {MAX_LAB_RECEIPTS} per line).", "error")
+        return back
+    from ..uploads import IMAGE_TYPES, save_document, save_private_photo, sniff
+    names = []
+    for f in files:
+        head = f.stream.read(16)
+        f.stream.seek(0)
+        if sniff(head) in IMAGE_TYPES:
+            stored, err = save_private_photo(f, "lab-receipts")
+        else:
+            stored, _mime, _size, _orig, err = save_document(f)
+        if err:
+            flash(f"Lab receipt: {err}", "error")
+            return back
+        names.append(stored)
+    note = clean(request.form.get("note"), 200) or None
+    for n in names:
+        conn.insert("lab_fee_receipts", {"invoice_id": invoice_id, "invoice_item_id": item_id, "stored_name": n, "dentist_signed": 1,
+                                         "note": note, "uploaded_by": g.user.id, "created_at": now_str()})
+    audit.record("lab_receipt_added", "invoice", invoice_id, f"Lab fee receipt uploaded, signed by the dentist ({len(names)} file{'s' if len(names) != 1 else ''})",
+                 {"item_id": item_id}, inv["branch_id"])
+    flash("Lab fee receipt saved.", "success")
+    return back
+
+
+@bp.route("/invoices/<int:invoice_id>/lab-receipts/<int:receipt_id>")
+@require("billing.view")
+def lab_receipt_file(invoice_id, receipt_id):
+    from ..uploads import document_path
+    _load_invoice(invoice_id)
+    r = get_db().one("SELECT * FROM lab_fee_receipts WHERE id = ? AND invoice_id = ? AND removed_at IS NULL", (receipt_id, invoice_id))
+    if not r:
+        abort(404)
+    resp = send_file(document_path(r["stored_name"]), max_age=0)
+    resp.headers["Cache-Control"] = "private, no-store"
+    return resp
+
+
+@bp.route("/invoices/<int:invoice_id>/lab-receipts/<int:receipt_id>/remove", methods=["POST"])
+@require("bills.edit")
+def lab_receipt_remove(invoice_id, receipt_id):
+    """Take off a wrong or unclear picture (kept on file, with the reason, for the audit trail)."""
+    conn = get_db()
+    inv = _load_invoice(invoice_id)
+    r = conn.one("SELECT * FROM lab_fee_receipts WHERE id = ? AND invoice_id = ? AND removed_at IS NULL", (receipt_id, invoice_id))
+    if not r:
+        abort(404)
+    back = redirect(url_for("billing.invoice", invoice_id=invoice_id) + f"#item-{r['invoice_item_id']}")
+    reason = clean(request.form.get("reason"), 200)
+    if not reason:
+        flash("Give a reason for removing the lab receipt.", "error")
+        return back
+    conn.update("lab_fee_receipts", receipt_id, {"removed_by": g.user.id, "removed_at": now_str(), "remove_reason": reason})
+    audit.record("lab_receipt_removed", "invoice", invoice_id, "Lab fee receipt removed", {"item_id": r["invoice_item_id"], "reason": reason}, inv["branch_id"])
+    flash("Lab receipt removed.", "success")
     return back
 
 
