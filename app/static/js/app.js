@@ -1600,6 +1600,38 @@ document.addEventListener('change', function (e) {
     if (row) row.hidden = false;
     if (!document.querySelector('tr[data-ms-extra][hidden]')) more.hidden = true;
   });
+  // running total: each line (price typed, else the price list) and the sale's total after discount; ₱0 when free
+  var box = document.querySelector('[data-ms-summary]');
+  var form = sels[0].closest('form');
+  function num(v) { var n = parseFloat(String(v || '').replace(/[,₱\s]/g, '')); return isNaN(n) ? null : n; }
+  function peso(n) { return '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function recalc() {
+    var items = 0, sub = 0;
+    sels.forEach(function (sel) {
+      var tr = sel.closest('tr'), cell = tr.querySelector('[data-ms-line-total]');
+      var opt = sel.options[sel.selectedIndex], qty = num(tr.querySelector('input[name^="qty_"]').value);
+      var priceIn = tr.querySelector('input[name^="price_"]'), price = num(priceIn.value);
+      if (price === null && opt) price = num(opt.getAttribute('data-price'));
+      if (!sel.value || !qty || qty <= 0 || price === null) { if (cell) cell.textContent = '—'; return; }
+      items += qty; sub += qty * price;
+      if (cell) cell.textContent = peso(qty * price);
+    });
+    if (!box) return;
+    var free = form.querySelector('[data-ms-free]'), isFree = free && free.checked;
+    var disc = isFree ? 0 : Math.min(num((form.querySelector('[name="discount"]') || {}).value) || 0, sub);
+    var total = isFree ? 0 : Math.max(sub - disc, 0);
+    box.querySelector('[data-ms-sum="items"]').textContent = items;
+    box.querySelector('[data-ms-sum="subtotal"]').textContent = peso(sub);
+    box.querySelector('[data-ms-sum-row="discount"]').hidden = !disc;
+    box.querySelector('[data-ms-sum="discount"]').textContent = '−' + peso(disc);
+    box.querySelector('[data-ms-sum="label"]').textContent = isFree ? 'Total (free)' : 'Total to pay';
+    box.querySelector('[data-ms-sum="total"]').textContent = peso(total);
+    var paid = form.querySelector('[name="pay_amount"]');
+    if (paid) paid.placeholder = total ? 'full amount: ' + peso(total) : 'full amount';
+  }
+  if (form) { form.addEventListener('input', recalc); form.addEventListener('change', recalc); }
+  if (more) more.addEventListener('click', recalc);
+  recalc();
 })();
 
 // Live patient suggestions while typing (top bar search, New appointment → Find the patient)
@@ -2073,5 +2105,49 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     }
     box.addEventListener('input', run);
     box.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (sel.options.length > 1 && !sel.value) { sel.selectedIndex = first ? 1 : 0; sel.dispatchEvent(new Event('change', { bubbles: true })); } } });
+  });
+})();
+
+/* Bill → Add commission: choosing the procedure fills in the dentist, what it's for, the base (amount − lab fee − already
+   recorded) and the line's own % or fixed amount */
+(function () {
+  var sel = document.querySelector('[data-mc-item]');
+  if (!sel) return;
+  var form = sel.closest('form');
+  sel.addEventListener('change', function () {
+    var o = sel.selectedOptions[0];
+    if (!o || !o.value) return;
+    var set = function (name, v) { var el = form.querySelector('[name="' + name + '"]'); if (el && v !== undefined && v !== '') el.value = v; };
+    set('dentist_id', o.dataset.dentist); set('description', o.dataset.desc);
+    if (o.dataset.amount) { set('amount', o.dataset.amount); } else { set('base', o.dataset.base); set('pct', o.dataset.pct); }
+  });
+})();
+
+/* Progress note → + Add lab case: on when opened, off with "Remove lab case"; "For the procedure" lists the services typed above */
+(function () {
+  document.querySelectorAll('[data-pn-lab]').forEach(function (box) {
+    var form = box.closest('form'), on = box.querySelector('[data-pn-lab-on]'), sel = box.querySelector('[data-pn-lab-for]');
+    function fill() {
+      var keep = sel.value || sel.dataset.selected || '';
+      var opts = [];
+      form.querySelectorAll('[data-pn-line]').forEach(function (tr) {
+        var d = (tr.querySelector('[data-pn-desc]') || {}).value || '', t = (tr.querySelector('[data-pn-tooth]') || {}).value || '';
+        d = d.trim(); t = t.trim();
+        if (d) opts.push({ v: d + '|' + t, label: d + (t ? ' (#' + t + ')' : '') });
+      });
+      sel.innerHTML = '';
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = opts.length ? '— Choose —' : '— Add the service above first —'; sel.appendChild(o0);
+      opts.forEach(function (x) { var o = document.createElement('option'); o.value = x.v; o.textContent = x.label; if (x.v === keep) o.selected = true; sel.appendChild(o); });
+      if (opts.length === 1 && !sel.value) sel.value = opts[0].v;
+    }
+    box.addEventListener('toggle', function () { on.value = box.open ? '1' : ''; if (box.open) fill(); });
+    box.querySelector('[data-pn-lab-off]').addEventListener('click', function () { on.value = ''; box.open = false; });
+    form.addEventListener('change', function (e) { if (e.target.closest('[data-pn-line]')) fill(); });
+    sel.addEventListener('focus', fill);
+    sel.addEventListener('change', function () {
+      var teeth = box.querySelector('[name="lab_teeth"]'), t = (sel.value.split('|')[1] || '').trim();
+      if (teeth && !teeth.value && t) teeth.value = t;
+    });
+    fill();
   });
 })();

@@ -1174,3 +1174,18 @@ td .cashier-note { margin-bottom: .3em; }
 .inline-details { display: inline-block; }
 .inline-details > summary { list-style: none; cursor: pointer; display: inline; color: var(--danger, #b42318); font-size: .85rem; }
 .inline-details > summary::-webkit-details-marker { display: none; }
+
+/* Merchandise sale: running total */
+.ms-summary { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; justify-content: flex-end; align-items: baseline; margin: .75rem 0; padding: .75rem 1rem;
+  border: 1px solid var(--line, #e2e8f0); border-radius: 10px; background: var(--surface-2, #f8fafc); }
+.ms-summary > div { display: flex; gap: .5rem; align-items: baseline; }
+.ms-summary span { color: var(--muted, #64748b); font-size: .9rem; }
+.ms-summary .ms-total strong { font-size: 1.35rem; color: var(--navy, #102542); }
+
+/* Bill: manual dentist commission summary */
+.mc-summary { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin-top: .75rem; padding: .7rem 1rem; border: 1px solid var(--line, #e2e8f0);
+  border-radius: 10px; background: var(--surface-2, #f8fafc); }
+.mc-summary > div { display: flex; flex-direction: column; }
+.mc-summary span { color: var(--muted, #64748b); font-size: .85rem; }
+.mc-summary strong { font-size: 1.05rem; }
+.mc-summary .mc-left strong { color: var(--amber-700, #b45309); }

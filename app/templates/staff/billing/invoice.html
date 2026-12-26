@@ -17,6 +17,9 @@
 <div class="table-wrap"><table><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit</th><th class="num">Discount</th><th class="num">Amount</th>{% if inv.status == 'draft' %}<th></th>{% endif %}</tr></thead><tbody>
 {% for it in items %}<tr id="item-{{ it.id }}"><td>{{ it.description }}{% if it.tooth %} (#{{ it.tooth }}){% endif %}
 <br><small class="muted">{% if it.dentist_id %}{{ dentist_names.get(it.dentist_id, 'Dentist') }} · done {{ it.done_on|date if it.done_on else '—' }}{% else %}No dentist set{% endif %}{% if it.lab_fee_cents %} · lab fee {{ it.lab_fee_cents|peso }}{% endif %}{% if it.commission_mode == 'percent' %} · commission {{ it.commission_bp / 100 }}% (manual){% elif it.commission_mode == 'amount' %} · commission {{ it.commission_cents|peso }} (manual){% endif %}</small>
+{% if it.id in lab_hold %}<div><span class="badge badge-amber" title="Dentist commission for this procedure waits until its lab case is marked installed">🔒 Commission after installation</span>
+{% if it.lab_case_id %}<a href="{{ url_for('labs.case', case_id=it.lab_case_id) }}"><small>Open lab case #{{ it.lab_case_id }}</small></a>{% else %}<small class="muted">Link the lab case below so it can be marked installed.</small>{% endif %}</div>
+{% elif it.lab_case_id and it.dentist_id %}<div><span class="badge badge-green">✓ Installed: commission can be added</span></div>{% endif %}
 {% if it.lab_fee_cents or it.lab_case_id %}{% set lr = lab_receipts.get(it.id, []) %}<div class="lab-rcpt">
 {% if lr %}<span class="badge badge-green">🧾 Lab receipt ✓ signed by dentist</span>
 {% for r in lr %}<div class="lab-rcpt-file"><a href="{{ url_for('billing.lab_receipt_file', invoice_id=inv.id, receipt_id=r.id) }}" target="_blank" rel="noopener">View receipt{% if lr|length > 1 %} {{ loop.index }}{% endif %}</a> <small class="muted">uploaded by {{ r.by_name or '—' }}, {{ r.created_at|dt }}{% if r.note %} · {{ r.note }}{% endif %}</small>
@@ -83,10 +86,25 @@
 <div class="table-wrap"><table><thead><tr><th>Date</th><th>Dentist</th><th>For</th><th class="num">Paid / base</th><th class="num">%</th><th class="num">Commission</th><th></th></tr></thead><tbody>
 {% for c in manual_comm %}<tr><td>{{ c.earned_on|date }}</td><td>{{ c.dentist }}</td><td>{{ c.description or '—' }}<br><small class="muted">by {{ c.by_name }}</small></td><td class="num">{{ c.base_cents|peso if c.base_cents is not none else '—' }}</td><td class="num">{{ (c.rate_bp / 100) ~ '%' if c.rate_bp is not none else '—' }}</td><td class="num"><strong>{{ c.amount_cents|peso }}</strong></td>
 <td><form method="post" action="{{ url_for('billing.dentist_commission', invoice_id=inv.id) }}" data-confirm="Remove this commission?">{{ csrf() }}<input type="hidden" name="action" value="void"><input type="hidden" name="commission_id" value="{{ c.id }}"><button class="btn btn-ghost btn-sm">Remove</button></form></td></tr>
-{% else %}<tr><td colspan="7" class="empty">No manual commission on this bill.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="7" class="empty">No manual commission on this bill.</td></tr>{% endfor %}</tbody>
+{% if manual_comm %}{% set mc_base = manual_comm|selectattr('base_cents')|sum(attribute='base_cents') %}{% set mc_total = manual_comm|sum(attribute='amount_cents') %}
+<tfoot><tr><td colspan="3"><strong>Total</strong> · {{ manual_comm|length }} time{{ 's' if manual_comm|length != 1 }}</td><td class="num">{{ mc_base|peso }}</td><td></td><td class="num"><strong>{{ mc_total|peso }}</strong></td><td></td></tr>
+{% set mc_dentists = manual_comm|map(attribute='dentist')|unique|list %}{% if mc_dentists|length > 1 %}{% for dn in mc_dentists %}{% set mine = manual_comm|selectattr('dentist', 'equalto', dn)|list %}
+<tr><td colspan="3" class="muted">{{ dn }} · {{ mine|length }} time{{ 's' if mine|length != 1 }}</td><td class="num muted">{{ (mine|selectattr('base_cents')|sum(attribute='base_cents'))|peso }}</td><td></td><td class="num">{{ (mine|sum(attribute='amount_cents'))|peso }}</td><td></td></tr>{% endfor %}{% endif %}</tfoot>{% endif %}</table></div>
+{% if manual_comm and inv.status == 'issued' %}<div class="mc-summary">
+<div><span>Paid by the patient</span><strong>{{ paid|peso }}</strong></div>
+<div><span>Commission recorded on</span><strong>{{ mc_base|peso }}</strong></div>
+<div><span>Commission given so far</span><strong>{{ mc_total|peso }}</strong></div>
+{% if paid > mc_base %}<div class="mc-left"><span>Paid, no commission yet</span><strong>{{ (paid - mc_base)|peso }}</strong></div>{% endif %}
+</div>
+{% if paid > mc_base %}<p class="hint">The patient has paid {{ (paid - mc_base)|peso }} more than the commission recorded so far. Add the next commission after each adjustment.</p>{% endif %}{% endif %}
 <details class="mt-1"><summary>Add commission</summary>
 <form method="post" action="{{ url_for('billing.dentist_commission', invoice_id=inv.id) }}" class="mt-1">{{ csrf() }}
 <div class="form-grid">
+{% set comm_items = items|selectattr('dentist_id')|list %}{% set lab_bill = items|selectattr('lab_case_id')|list or items|selectattr('lab_fee_cents')|list %}
+<div class="field" style="grid-column:1/-1"><label for="mc-i">Procedure{% if not lab_bill %} (optional){% endif %}</label><select id="mc-i" name="item_id" {% if lab_bill %}required{% endif %} data-mc-item><option value="">{{ '— Choose —' if lab_bill else '— Not for one procedure —' }}</option>
+{% for it in comm_items %}{% set net = it.amount_cents - (it.lab_fee_cents or 0) - item_base.get(it.id, 0) %}<option value="{{ it.id }}" data-dentist="{{ it.dentist_id }}" data-desc="{{ (it.description or '').split(' · ')[0] }}" data-base="{{ '%.2f' % (net / 100) if net > 0 else '' }}" data-pct="{{ it.commission_bp / 100 if it.commission_mode == 'percent' and it.commission_bp is not none else '' }}" data-amount="{{ '%.2f' % (it.commission_cents / 100) if it.commission_mode == 'amount' and it.commission_cents is not none else '' }}" {% if it.id in lab_hold %}disabled{% endif %}>{{ (it.description or '').split(' · ')[0] }}{% if it.tooth %} #{{ it.tooth }}{% endif %} · {{ it.amount_cents|peso }}{% if it.id in lab_hold %} — 🔒 lab not installed yet{% elif it.lab_case_id %} — ✓ installed{% endif %}</option>{% endfor %}</select>
+{% if lab_hold %}<small class="muted">Procedures with lab work can be chosen only after the lab case is marked installed.</small>{% endif %}</div>
 <div class="field"><label for="mc-d">Dentist</label><select id="mc-d" name="dentist_id" required>{% for d in inv_dentists %}<option value="{{ d.id }}" {% if default_dentist == d.id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
 <div class="field"><label for="mc-on">Date</label><input id="mc-on" type="date" name="earned_on" value="{{ today }}" max="{{ today }}"></div>
 <div class="field"><label for="mc-desc">For</label><input id="mc-desc" name="description" maxlength="200" placeholder="e.g. Braces adjustment, 3rd payment"></div>

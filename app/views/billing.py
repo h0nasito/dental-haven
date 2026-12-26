@@ -404,7 +404,12 @@ def invoice(invoice_id):
     for r in conn.all("SELECT r.id, r.invoice_item_id, r.note, r.created_at, u.name AS by_name FROM lab_fee_receipts r LEFT JOIN users u ON u.id = r.uploaded_by "
                       "WHERE r.invoice_id = ? AND r.removed_at IS NULL ORDER BY r.id", (invoice_id,)):
         lab_receipts.setdefault(r["invoice_item_id"], []).append(r)
-    return render_template("staff/billing/invoice.html", inv=inv, items=items, lab_receipts=lab_receipts, MAX_LAB_RECEIPTS=MAX_LAB_RECEIPTS, payments=payments, paid=paid, inv_dentists=inv_dentists,
+    from ..billing import lab_hold
+    hold = lab_hold(conn, invoice_id)
+    item_base = {r["invoice_item_id"]: r["b"] for r in conn.all("SELECT invoice_item_id, SUM(COALESCE(base_cents, 0)) AS b FROM dentist_commissions "
+                                                                "WHERE invoice_id = ? AND status = 'valid' AND invoice_item_id IS NOT NULL "
+                                                                "GROUP BY invoice_item_id", (invoice_id,))}
+    return render_template("staff/billing/invoice.html", inv=inv, items=items, lab_receipts=lab_receipts, lab_hold=hold, item_base=item_base, MAX_LAB_RECEIPTS=MAX_LAB_RECEIPTS, payments=payments, paid=paid, inv_dentists=inv_dentists,
                            proofs=proofs, PROOF_METHODS=PROOF_METHODS, MAX_PROOFS=MAX_PROOFS,
                            manual_comm=manual_comm, comm_dentists=commission_dentists(conn), comm_info=invoice_commission_info(conn, inv),
                            free_split=split_commission(conn, inv, 0) if inv["total_cents"] == 0 and inv["status"] == "issued" else None,
@@ -889,6 +894,11 @@ def _multi_payment(conn, inv, paid):
         emp = {"id": emp_id} if emp_id else None
         if not emp:
             return "That dentist has no employee record yet (Staff & payroll → Employees), so commission can't be recorded."
+        from ..billing import lab_hold_for_dentist
+        waiting = lab_hold_for_dentist(conn, inv["id"], _uid) if _uid else []
+        if waiting:
+            return (f"No dentist commission yet: {', '.join(waiting)} has lab work that isn't installed. Save the payment with "
+                    "“From the bill lines” (it waits for installation) or “No commission”, and add the commission after the lab case is installed.")
         mode = request.form.get("comm_mode") or ("amount" if (request.form.get("comm_amount") or "").strip() else "percent")
         info = invoice_commission_info(conn, inv)
         base = total - lab_share(total, info["lab_fee_cents"], inv["total_cents"]) - _free_share(conn, inv, total)
@@ -1029,11 +1039,40 @@ def dentist_commission(invoice_id):
     if earned > today() or (amt_txt and amount is None) or (base_txt and base is None) or (pct_txt and bp is None):
         flash("Check the date (not in the future), amounts (e.g. 1500 or 1500.00) and % (0–100).", "error")
         return redirect(url_for("billing.invoice", invoice_id=invoice_id) + "#dentist-commission")
-    desc = clean(request.form.get("description"), 200) or ((pay["notes"] or f"Payment {PAYMENT_METHODS.get(pay['method'], pay['method'])}") if pay else "")
-    from ..billing import commission_target
+    from ..billing import commission_target, lab_hold, lab_hold_for_dentist
+    back = redirect(url_for("billing.invoice", invoice_id=invoice_id) + "#dentist-commission")
     d_uid, d_emp = commission_target(conn, request.form.get("dentist_id"))
+    hold = lab_hold(conn, invoice_id)
+    item = None
+    if not pay:
+        item_id = to_int(request.form.get("item_id"))
+        has_lab = bool(hold) or bool(conn.scalar("SELECT 1 FROM invoice_items WHERE invoice_id = ? AND (lab_case_id IS NOT NULL OR lab_fee_cents > 0)",
+                                                 (invoice_id,)))
+        if item_id:
+            item = conn.one("SELECT * FROM invoice_items WHERE id = ? AND invoice_id = ?", (item_id, invoice_id))
+            if not item:
+                abort(404)
+            if item_id in hold:
+                flash(f"No commission yet for “{(item['description'] or '').split(' · ')[0]}”: it has lab work ({hold[item_id]}). "
+                      "Mark the lab case installed first.", "error")
+                return back
+        elif has_lab:
+            flash("Choose the procedure this commission is for. Procedures with lab work earn commission only after the lab case is installed.", "error")
+            return back
+    elif d_uid:
+        waiting = lab_hold_for_dentist(conn, invoice_id, d_uid)
+        if waiting:
+            flash(f"No commission yet: {', '.join(waiting)} has lab work that isn't installed. Mark the lab case installed first.", "error")
+            return back
+    desc = clean(request.form.get("description"), 200) or ((pay["notes"] or f"Payment {PAYMENT_METHODS.get(pay['method'], pay['method'])}") if pay
+                                                            else ((item["description"] or "").split(" · ")[0] if item else ""))
+    fixed_items = None
+    if item and (item["commission_mode"] or "") == "amount" and amount is not None:
+        fixed_items = {str(item["id"]): amount}          # a fixed amount on that line: not paid again with a later payment
     cid, err = add_manual_commission(conn, d_uid, d_emp, earned, base, bp, amount, g.user.id,
-                                     invoice_id=invoice_id, payment_id=pay["id"] if pay else None, description=desc)
+                                     invoice_id=invoice_id, payment_id=pay["id"] if pay else None, description=desc, fixed_items=fixed_items)
+    if cid and item:
+        conn.execute("UPDATE dentist_commissions SET invoice_item_id = ? WHERE id = ?", (item["id"], cid))
     if err:
         flash(err, "error")
     else:

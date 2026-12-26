@@ -52,6 +52,16 @@ class TestManualCommission(Base):
         self.assertEqual([(r["earned_on"], r["base_cents"], r["rate_bp"], r["amount_cents"]) for r in rows],
                          [("2025-04-05", 150000, 4000, 60000), ("2025-04-10", 100000, 4000, 40000)])
         self.assertIsNotNone(rows[1]["payment_id"])
+        # the bill shows the commission total so far and how much paid has none yet
+        conn.insert("payments", {"invoice_id": inv, "branch_id": sjdm, "amount_cents": 4900000, "method": "cash", "status": "valid",
+                                 "received_at": "2025-04-03", "created_at": now_str()})                 # paid in full up front
+        bill = admin.get(f"/staff/invoices/{inv}").data.decode()
+        self.assertIn("Commission given so far", bill)
+        part = bill.split('id="dentist-commission"')[1]
+        self.assertIn("2 times", part)
+        self.assertIn("₱2,500.00", part)        # recorded on 1,500 + 1,000
+        self.assertIn("₱1,000.00", part)        # 600 + 400 commission
+        self.assertIn("₱47,500.00", part)       # 50,000 paid - 2,500
         # payroll 1-15 April: crown 4,000 x 50% = 2,000 + ortho 0 + 600 + 400 = 3,000
         r = admin.post("/staff/payroll", data={"start_date": "2025-04-01", "end_date": "2025-04-15", "branch_id": "", "name": "Test Apr"})
         pid = int(r.headers["Location"].rsplit("/", 1)[1])
@@ -115,8 +125,11 @@ class TestManualCommission(Base):
         # crown 20,000 with a 5,000 lab fee (25% of the bill)
         inv = conn.insert("invoices", {"number": "TEST-CC-1", "branch_id": sjdm, "patient_id": patient, "status": "issued",
                                        "issued_at": "2025-06-02", "subtotal_cents": 2000000, "total_cents": 2000000, "created_at": now_str()})
+        lc = self.q("SELECT id FROM lab_cases LIMIT 1")["id"]               # lab work: commission only once the case is installed
+        conn.execute("UPDATE lab_cases SET installed_on = '2025-06-02', status = 'delivered' WHERE id = ?", (lc,))
         conn.insert("invoice_items", {"invoice_id": inv, "description": "Zirconia crown", "qty": 1, "unit_price_cents": 2000000,
-                                      "amount_cents": 2000000, "dentist_id": doc, "done_on": "2025-06-02", "lab_fee_cents": 500000})
+                                      "amount_cents": 2000000, "dentist_id": doc, "done_on": "2025-06-02", "lab_fee_cents": 500000,
+                                      "lab_case_id": lc})
         # cashiers get the "Record dentist commission" permission by default
         self.assertIsNotNone(self.q("SELECT 1 AS x FROM role_permissions WHERE role = 'cashier' AND permission = 'commission.record'"))
         # the payment form is pre-filled with the bill's dentist and their usual %

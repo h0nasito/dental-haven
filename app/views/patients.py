@@ -560,9 +560,14 @@ def detail(patient_id):
                                  "WHERE v.patient_id = ? AND v.status = 'draft' ORDER BY v.id DESC", (patient_id,))
         for d in ctx["drafts"]:
             d["lines"] = json.loads(d["lines_json"] or "[]")
+            d["lab"] = json.loads(d["lab_json"]) if d.get("lab_json") else None
         want = to_int(request.args.get("draft"))
         ctx["draft"] = next((d for d in ctx["drafts"] if d["id"] == want), None)
         ctx["note_branches"] = branches_for_user(g.user)
+        if g.user.can("lab.manage"):
+            from .labs import case_types as _ct, materials as _mt
+            ctx["note_labs"] = conn.all("SELECT id, name FROM laboratories WHERE active = 1 ORDER BY name")
+            ctx["note_case_types"], ctx["note_materials"] = _ct(conn), _mt(conn)
         ctx["default_branch"] = g.user.active_branch_id if g.user.active_branch_id else (
             p["preferred_branch_id"] if p["preferred_branch_id"] and g.user.in_branch(p["preferred_branch_id"]) else
             (ctx["note_branches"][0]["id"] if ctx["note_branches"] else None))
@@ -1396,7 +1401,75 @@ def _visit_form():
     return {"visit_date": clean(f.get("visit_date"), 10), "recall_date": clean(f.get("recall_date"), 10),
             "recall_reason": clean(f.get("recall_reason"), 200), "body": clean(f.get("body"), 8000),
             "dentist_id": to_int(f.get("dentist_id")), "branch_id": to_int(f.get("branch_id")),
-            "bill_disc": clean(f.get("bill_disc"), 12), "cashier_note": clean(f.get("cashier_note"), 300), "bill_disc_kind": "peso" if f.get("bill_disc_kind") == "peso" else "pct", "create_bill": 1 if f.get("create_bill") else 0, "lines": lines}
+            "bill_disc": clean(f.get("bill_disc"), 12), "cashier_note": clean(f.get("cashier_note"), 300), "bill_disc_kind": "peso" if f.get("bill_disc_kind") == "peso" else "pct", "create_bill": 1 if f.get("create_bill") else 0, "lines": lines,
+            "lab": {"lab_id": to_int(f.get("lab_lab_id")), "case_type": clean(f.get("lab_case_type"), 80), "units": clean(f.get("lab_units"), 3),
+                    "teeth": clean(f.get("lab_teeth"), 60), "shade": clean(f.get("lab_shade"), 30), "material": clean(f.get("lab_material"), 80),
+                    "install_on": clean(f.get("lab_install_on"), 10), "instructions": clean(f.get("lab_instructions"), 1000),
+                    "for": clean(f.get("lab_for"), 270)} if f.get("lab_add") == "1" else None}
+
+
+def _note_lab_case(conn, v, patient_id, branch_id, dentist_id, visit) -> tuple[dict | None, str | None]:
+    """Check the lab case typed in a progress note. Returns (case values, error)."""
+    lab = v.get("lab")
+    if not lab:
+        return None, None
+    if not g.user.can("lab.manage"):
+        return None, "You can't send lab cases (Laboratory permission). Remove the lab case or ask a dentist."
+    from .labs import case_types, is_case_type, materials
+    if not conn.one("SELECT id FROM laboratories WHERE id = ? AND active = 1", (lab["lab_id"],)):
+        return None, "Lab case: choose the laboratory."
+    if not is_case_type(conn, lab["case_type"]):
+        return None, "Lab case: choose the case type."
+    units = to_int(lab["units"]) if lab["units"] else 1
+    if not units or units < 1 or units > 99:
+        return None, "Lab case: enter the number of units (1 to 99)."
+    install = parse_date(lab["install_on"]) if lab["install_on"] else None
+    if lab["install_on"] and (not install or install < visit):
+        return None, "Lab case: the target installation date can't be before the visit."
+    if lab["material"] and lab["material"] not in materials(conn):
+        return None, "Lab case: choose the material from the list."
+    return {"lab_id": lab["lab_id"], "case_type": lab["case_type"], "units": units, "teeth": lab["teeth"], "shade": lab["shade"],
+            "material": lab["material"], "install_on": install.isoformat() if install else None, "instructions": lab["instructions"],
+            "for": lab["for"]}, None
+
+
+def _create_note_lab_case(conn, c, patient, branch_id, dentist_id, visit) -> int:
+    """Make the lab case from a progress note (status sent, dated the visit) and tell the lab."""
+    from ..notices import lab_staff, notify
+    from .labs import case_summary
+    row = {"case_type": c["case_type"], "units": c["units"], "arch": "", "teeth": c["teeth"][:60], "shade": c["shade"][:30],
+           "material": c["material"][:80], "lab_fee_cents": None, "instructions": ""}
+    cid = conn.insert("lab_cases", {"lab_id": c["lab_id"], "branch_id": branch_id, "patient_id": patient["id"], "dentist_id": dentist_id,
+                                    **case_summary([row]), "instructions": c["instructions"], "status": "sent", "sent_on": visit.isoformat(),
+                                    "due_on": c["install_on"], "try_in_on": None, "install_on": c["install_on"], "no_try_in": 0,
+                                    "created_by": g.user.id, "created_at": now_str(), "updated_at": now_str()})
+    conn.insert("lab_case_items", {"case_id": cid, **row, "sort_order": 0})
+    conn.insert("lab_case_events", {"case_id": cid, "user_id": g.user.id, "status": "sent", "note": "Case created from a progress note",
+                                    "created_at": now_str()})
+    audit.record("lab_case_created", "patient", patient["id"], f"Lab case #{cid}: {c['case_type']} (from a progress note)",
+                 {"lab_case_id": cid}, branch_id)
+    branch = conn.one("SELECT name FROM branches WHERE id = ?", (branch_id,))
+    notify(conn, lab_staff(conn, c["lab_id"]), "lab_case_new", f"New lab case #{cid}: {c['units']} × {c['case_type']}",
+           f"From {branch['name'] if branch else 'a branch'}" + (f", install {c['install_on']}" if c["install_on"] else ""), f"/staff/lab/{cid}",
+           exclude=g.user.id)
+    return cid
+
+
+def link_note_lab_case(conn, vid, inv) -> None:
+    """Link the progress note's lab case to its procedure on the bill (so commission waits for installation)."""
+    if not vid:
+        return
+    v = conn.one("SELECT lab_case_id, lab_json FROM visit_notes WHERE id = ?", (vid,))
+    if not v or not v["lab_case_id"]:
+        return
+    import json
+    want = (json.loads(v["lab_json"] or "{}") or {}).get("for") or ""
+    desc, _, tooth = want.partition("|")
+    items = conn.all("SELECT id, description, tooth FROM invoice_items WHERE invoice_id = ? AND lab_case_id IS NULL ORDER BY id", (inv,))
+    hit = next((i for i in items if (i["description"] or "") == desc and (i["tooth"] or "") == tooth), None) \
+        or next((i for i in items if (i["description"] or "") == desc), None) or (items[0] if len(items) == 1 else None)
+    if hit:
+        conn.execute("UPDATE invoice_items SET lab_case_id = ? WHERE id = ?", (v["lab_case_id"], hit["id"]))
 
 
 def _bill_disc(v) -> tuple[int, int] | None:
@@ -1454,6 +1527,7 @@ def create_visit_bill(conn, vid: int | None, patient_id: int, branch_id: int, de
     conn.update("invoices", inv, compute_totals(items, bill_discount_cents(sub, bill_bp, bill_cents), conn))
     if vid:
         conn.execute("UPDATE visit_notes SET invoice_id = ? WHERE id = ?", (inv, vid))
+        link_note_lab_case(conn, vid, inv)
     for pid_ in proc_ids or []:
         conn.execute("UPDATE procedures SET invoice_id = ? WHERE id = ?", (inv, pid_))
     if any(unpriced_line(ln) for ln in lines):
@@ -1644,7 +1718,7 @@ def _store_draft(conn, patient_id, v, draft_id=None):
            "visit_date": v["visit_date"] or today().isoformat(), "recall_date": v["recall_date"] or None,
            "recall_reason": v["recall_reason"], "body": v["body"], "lines_json": json.dumps(v["lines"]),
            "bill_discount_bp": (_bill_disc(v) or (0, 0))[0], "bill_discount_cents": (_bill_disc(v) or (0, 0))[1],
-           "cashier_note": v["cashier_note"],
+           "cashier_note": v["cashier_note"], "lab_json": json.dumps(v.get("lab")) if v.get("lab") else "",
            "create_bill": v["create_bill"], "status": "draft",
            "updated_at": now_str()}
     if draft_id:
@@ -1699,6 +1773,9 @@ def visit_note(patient_id):
     if disc is None:
         return back_to_draft("Enter the bill discount as a percent (e.g. 10) or a peso amount (e.g. 500).")
     bill_bp, bill_cents = disc
+    lab_case, lab_err = _note_lab_case(conn, v, patient_id, branch_id, dentist_id, visit)
+    if lab_err:
+        return back_to_draft(lab_err)
     # X-rays (panoramic, cephalometric, CBCT...) stay in the progress note, but are paid in the X-ray section
     from .xray import type_for
     xtypes = [type_for(conn, ln["desc"]) for ln in lines]
@@ -1757,6 +1834,10 @@ def visit_note(patient_id):
                     "Added in a progress note. Collect the payment in the X-ray section.",
                     url_for("xray.detail", xray_id=xray[0]), exclude=g.user.id)
         upd = {}
+        if lab_case:
+            upd["lab_case_id"] = _create_note_lab_case(conn, lab_case, p, branch_id, dentist_id, visit)
+            upd["lab_json"] = json.dumps(v["lab"])
+            conn.update("visit_notes", vid, upd)          # before the bill, so the bill links the case to its procedure
         if v["body"]:
             upd["note_id"] = conn.insert("clinical_notes", {"patient_id": patient_id, "author_id": g.user.id, "body": v["body"],
                                                             "created_at": now_str()})
@@ -1788,7 +1869,8 @@ def visit_note(patient_id):
                      + (", signed by patient" if sig_name else ""), {"visit_note_id": vid}, branch_id)
     flash("Progress note saved" + (" and the bill was created. Add the payment from Bills & Payment." if make_bill
                                    else ". The cashier was notified to create the bill." if needs_bill else ".")
-          + (f" X-ray {xray[1]} was added to the X-ray section for payment." if xray else ""), "success")
+          + (f" X-ray {xray[1]} was added to the X-ray section for payment." if xray else "")
+          + (f" Lab case #{upd['lab_case_id']} was sent to the laboratory." if lab_case else ""), "success")
     return redirect(url_for("patients.detail", patient_id=patient_id, tab="notes"))
 
 

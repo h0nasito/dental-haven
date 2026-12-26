@@ -210,6 +210,20 @@
 <button type="button" class="btn btn-ghost btn-sm" data-pn-add>+ Add service</button>
 <p class="hint">Qty follows the number of teeth you enter (e.g. “35, 46” = 2). Change it if the price isn't per tooth.</p>
 <datalist id="pn-services">{% for o in price_options %}<option value="{{ o.name }}" data-sid="{{ o.service_id or '' }}" data-price="{{ '%.2f'|format(o.price / 100) if o.price else '0.00' }}" data-percount="{{ 1 if o.per_count else 0 }}">{{ o.category }}{% if o.unit %} · {{ o.unit }}{% endif %} · ₱{{ '{:,.2f}'.format((o.price or 0) / 100) }}</option>{% endfor %}</datalist></div>
+{% if note_labs %}{% set dl = draft.lab if draft and draft.lab else {} %}<details class="pay-box pn-lab" data-pn-lab {% if dl %}open{% endif %}><summary><strong>🧪 + Add lab case</strong> <small class="muted">send work to the laboratory with this note</small></summary>
+<input type="hidden" name="lab_add" value="{{ '1' if dl else '' }}" data-pn-lab-on>
+<div class="form-grid mt-1">
+<div class="field"><label for="pn-lab-l">Laboratory</label><select id="pn-lab-l" name="lab_lab_id">{% for l in note_labs %}<option value="{{ l.id }}" {% if dl.lab_id == l.id %}selected{% endif %}>{{ l.name }}</option>{% endfor %}</select></div>
+<div class="field"><label for="pn-lab-t">Case type</label><select id="pn-lab-t" name="lab_case_type"><option value="">Choose…</option>{% for t in note_case_types %}<option {% if dl.case_type == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+<div class="field"><label for="pn-lab-u">Units</label><input id="pn-lab-u" name="lab_units" inputmode="numeric" value="{{ dl.units or '1' }}" style="max-width:6rem"></div>
+<div class="field"><label for="pn-lab-th">Teeth</label><input id="pn-lab-th" name="lab_teeth" maxlength="60" value="{{ dl.teeth or '' }}" placeholder="e.g. 11, 21"></div>
+<div class="field"><label for="pn-lab-s">Shade</label><input id="pn-lab-s" name="lab_shade" maxlength="30" value="{{ dl.shade or '' }}" placeholder="e.g. A2"></div>
+<div class="field"><label for="pn-lab-m">Material</label><select id="pn-lab-m" name="lab_material"><option value="">—</option>{% for m in note_materials %}<option {% if dl.material == m %}selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>
+<div class="field"><label for="pn-lab-i">Target installation</label><input id="pn-lab-i" type="date" name="lab_install_on" value="{{ dl.install_on or '' }}"></div>
+<div class="field"><label for="pn-lab-f">For the procedure</label><select id="pn-lab-f" name="lab_for" data-pn-lab-for data-selected="{{ dl.for or '' }}"><option value="">— Choose from the services above —</option></select></div>
+<div class="field" style="grid-column:1/-1"><label for="pn-lab-n">Instructions for the lab</label><textarea id="pn-lab-n" name="lab_instructions" rows="2" maxlength="1000">{{ dl.instructions or '' }}</textarea></div></div>
+<p class="hint">The case is sent to the laboratory when you save the note, and linked to that procedure on the bill. The dentist's commission for it waits until the case is marked installed. Photos and more items can be added on the lab case page.</p>
+<button type="button" class="btn btn-ghost btn-sm" data-pn-lab-off>Remove lab case</button></details>{% endif %}
 <div class="pay-grid">
 <div>
 <div class="pay-box"><label for="pn-body" class="pay-lbl">Remarks / notes</label><textarea id="pn-body" name="body" rows="7" placeholder="Insert remarks here…">{{ draft.body if draft else '' }}</textarea>

@@ -764,6 +764,10 @@ class TestFixedCommissionOnce(Base):
         self.onlay = self.conn.insert("invoice_items", {"invoice_id": inv, "description": "Onlay (demo)", "qty": 1, "unit_price_cents": 900000,
                                                         "discount_cents": 0, "amount_cents": 900000, "dentist_id": d1, "done_on": "2026-10-26",
                                                         "lab_fee_cents": 350000, "commission_mode": "amount", "commission_cents": 192500})
+        lc = self.q("SELECT id FROM lab_cases LIMIT 1")              # lab work: commission only once the case is installed
+        if lc:
+            self.conn.execute("UPDATE lab_cases SET installed_on = '2026-10-26', status = 'delivered' WHERE id = ?", (lc["id"],))
+            self.conn.execute("UPDATE invoice_items SET lab_case_id = ? WHERE id = ?", (lc["id"], self.onlay))
         return inv
 
     def _pay(self, a, inv, amount, split=True):
@@ -811,6 +815,61 @@ class TestFixedCommissionOnce(Base):
         self.conn.execute("UPDATE lab_cases SET installed_on = '2026-11-11' WHERE id = ?", (lc["id"],))
         row = split_commission(self.conn, self.q("SELECT * FROM invoices WHERE id = ?", (inv,)), 300000)[0]
         self.assertEqual((row["fixed"], row["waiting"]), (280000, []))
+
+
+class TestCommissionAfterInstall(Base):
+    """Procedures with lab work: no dentist commission (automatic, on the bill, or at payment) until the lab case is installed."""
+    _bill = TestFixedCommissionOnce._bill
+    _pay = TestFixedCommissionOnce._pay
+    total = TestFixedCommissionOnce.total
+
+    def test_lab_work_locks_commission_until_installed(self):
+        from app.billing import lab_hold, split_commission
+        inv = self._bill()
+        lc = self.q("SELECT lab_case_id FROM invoice_items WHERE id = ?", (self.onlay,))["lab_case_id"]
+        self.conn.execute("UPDATE lab_cases SET installed_on = NULL, status = 'ready' WHERE id = ?", (lc,))
+        self.assertIn(self.onlay, lab_hold(self.conn, inv))
+        # automatic: a % line with lab work earns nothing yet either
+        self.conn.execute("UPDATE invoice_items SET commission_mode = 'percent', commission_bp = 4000 WHERE id = ?", (self.onlay,))
+        row = split_commission(self.conn, self.q("SELECT * FROM invoices WHERE id = ?", (inv,)), 300000)[0]
+        self.assertEqual(row["waiting"], ["Onlay (demo)"])
+        a = self.login("admin")
+        d1 = self.q("SELECT dentist_id FROM invoice_items WHERE id = ?", (self.onlay,))["dentist_id"]
+        page = a.get(f"/staff/invoices/{inv}").data.decode()
+        self.assertIn("Commission after installation", page)
+        self.assertRegex(page, r'value="%d"[^>]*disabled' % self.onlay)
+        # on the bill: refused for the onlay, and a procedure must be chosen on a bill with lab work
+        r = a.post(f"/staff/invoices/{inv}/dentist-commission", data={"dentist_id": d1, "item_id": self.onlay, "amount": "1925"}, follow_redirects=True)
+        self.assertIn("Mark the lab case installed first", r.data.decode())
+        r = a.post(f"/staff/invoices/{inv}/dentist-commission", data={"dentist_id": d1, "amount": "100"}, follow_redirects=True)
+        self.assertIn("Choose the procedure", r.data.decode())
+        self.assertEqual(self.total(inv), 0)
+        # the restoration (no lab work) is fine
+        resto = self.q("SELECT id FROM invoice_items WHERE invoice_id = ? AND description = 'Restoration (demo)'", (inv,))["id"]
+        a.post(f"/staff/invoices/{inv}/dentist-commission", data={"dentist_id": d1, "item_id": resto, "amount": "875"})
+        self.assertEqual(self.total(inv), 87500)
+        # installed: now it can be added, linked to that procedure, and the fixed amount isn't paid twice
+        self.conn.execute("UPDATE lab_cases SET installed_on = '2026-11-20', status = 'delivered' WHERE id = ?", (lc,))
+        self.conn.execute("UPDATE invoice_items SET commission_mode = 'amount', commission_bp = NULL WHERE id = ?", (self.onlay,))
+        a.post(f"/staff/invoices/{inv}/dentist-commission", data={"dentist_id": d1, "item_id": self.onlay, "amount": "1925", "earned_on": "2026-11-20"})
+        c = self.q("SELECT * FROM dentist_commissions WHERE invoice_id = ? AND invoice_item_id = ?", (inv, self.onlay))
+        self.assertEqual(c["amount_cents"], 192500)
+        self.assertEqual(c["description"], "Onlay (demo)")
+        self._pay(a, inv, "3000")
+        self.assertEqual(self.total(inv), 87500 + 192500)            # both fixed amounts were added by hand: not paid again
+
+    def test_payment_time_commission_refused_when_only_lab_work_waits(self):
+        inv = self._bill()
+        lc = self.q("SELECT lab_case_id FROM invoice_items WHERE id = ?", (self.onlay,))["lab_case_id"]
+        self.conn.execute("UPDATE lab_cases SET installed_on = NULL, status = 'ready' WHERE id = ?", (lc,))
+        self.conn.execute("UPDATE invoice_items SET amount_cents = 0 WHERE invoice_id = ? AND id != ?", (inv, self.onlay))   # only the onlay
+        d1 = self.q("SELECT dentist_id FROM invoice_items WHERE id = ?", (self.onlay,))["dentist_id"]
+        a = self.login("admin")
+        r = a.post(f"/staff/invoices/{inv}/payments", data={"action": "multi", "method": "cash", "amount": "1000", "received_at": "2026-11-11",
+                                                            "not_signed_reason": "test", "comm_split": "0", "comm_dentist_id": d1, "comm_pct": "40"},
+                   follow_redirects=True)
+        self.assertIn("has lab work that isn", r.data.decode())
+        self.assertEqual(self.total(inv), 0)
 
 
 class TestNoCommissionItems(Base):

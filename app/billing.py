@@ -262,11 +262,36 @@ def commission_free_cents(conn, invoice_id: int) -> int:
                                                            (invoice_id,)) if line_no_commission(l, names))
 
 
+def lab_hold(conn, invoice_id: int) -> dict[int, str]:
+    """Bill lines with lab work whose dentist commission must wait: {item_id: why}. A line with lab work (a lab case
+    linked, or a lab fee) earns commission only after its lab case is marked installed. A cancelled lab case doesn't hold."""
+    out = {}
+    for r in conn.all("SELECT ii.id, ii.lab_case_id, ii.lab_fee_cents, lc.installed_on, lc.status FROM invoice_items ii "
+                      "LEFT JOIN lab_cases lc ON lc.id = ii.lab_case_id WHERE ii.invoice_id = ?", (invoice_id,)):
+        if r["lab_case_id"]:
+            if not r["installed_on"] and r["status"] != "cancelled":
+                out[r["id"]] = "lab case not installed yet"
+        elif r["lab_fee_cents"]:
+            out[r["id"]] = "has a lab fee but no lab case linked"
+    return out
+
+
+def lab_hold_for_dentist(conn, invoice_id: int, dentist_user_id) -> list[str]:
+    """When every procedure of this dentist on the bill is lab work still waiting for installation, the procedures
+    (so commission can't be recorded for them yet); otherwise []."""
+    hold = lab_hold(conn, invoice_id)
+    lines = conn.all("SELECT id, description, tooth FROM invoice_items WHERE invoice_id = ? AND dentist_id = ? AND amount_cents > 0 "
+                     "AND COALESCE(xray, 0) != 1", (invoice_id, dentist_user_id))
+    if lines and all(l["id"] in hold for l in lines):
+        return [(l["description"] or "").split(" · ")[0] + (f" #{l['tooth']}" if l["tooth"] else "") for l in lines]
+    return []
+
+
 def split_commission(conn, inv, pay_cents: int, first: bool | None = None) -> list[dict]:
     """A payment's dentist commission split by bill line: each line's dentist earns on that line's share of the payment
     (after its lab fee share), at the % or amount set on the line, else the dentist's rate for that service, else their
     usual rate. A fixed amount on a line is paid once, in full, with the first payment that records the split commission
-    (later payments add nothing for it); on a line linked to a lab case it waits until the case is installed.
+    (later payments add nothing for it); a line with lab work (lab case or lab fee) earns nothing until its lab case is installed.
     Each row's "fixed" is that part, "fixed_items" which lines it pays, "waiting" lines held for installation, and
     "already" the commission already recorded for that dentist on this bill. The rest follows the amount paid.
     (first is no longer used.)
@@ -290,8 +315,7 @@ def split_commission(conn, inv, pay_cents: int, first: bool | None = None) -> li
         except (ValueError, TypeError, AttributeError):
             pass
     free_names = no_commission_names(conn)
-    installed = {r["id"]: bool(r["installed_on"]) for r in conn.all(
-        "SELECT lc.id, lc.installed_on FROM lab_cases lc JOIN invoice_items ii ON ii.lab_case_id = lc.id WHERE ii.invoice_id = ?", (inv["id"],))}
+    hold = lab_hold(conn, inv["id"])          # lab work not installed yet: no commission on these lines for now
     out: dict[int, dict] = {}
     rates: dict[int, tuple] = {}
     for l in lines:
@@ -304,12 +328,12 @@ def split_commission(conn, inv, pay_cents: int, first: bool | None = None) -> li
         share = pay_cents * amt / tot if tot else 0
         lab = min(share, share * (l["lab_fee_cents"] or 0) / amt) if l["lab_fee_cents"] and amt else 0
         base = share - lab
-        wait = False
-        if fixed:
+        wait = l["id"] in hold
+        if wait:
+            bp, comm, fixed_c, base = None, 0.0, 0, 0
+        elif fixed:
             bp, comm = None, 0.0
             fixed_c = max(0, l["commission_cents"] - credited.get(l["id"], 0))
-            if fixed_c and l["lab_case_id"] and not installed.get(l["lab_case_id"], True):
-                fixed_c, wait = 0, True
         else:
             if mode == "percent" and l["commission_bp"] is not None:
                 bp = l["commission_bp"]
@@ -332,7 +356,8 @@ def split_commission(conn, inv, pay_cents: int, first: bool | None = None) -> li
             row["fixed_items"][str(l["id"])] = fixed_c
         if wait:
             row["waiting"].append(row["lines"][-1])
-        row["bps"].add(bp)
+        if not wait:
+            row["bps"].add(bp)
     res = []
     for row in out.values():
         bps = row.pop("bps")

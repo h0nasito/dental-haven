@@ -506,3 +506,42 @@ class TestAddNoteToProgressRow(Base):
         row = page.split("Braces removal (demo)")[0].rsplit("<tr>", 1)[1] + page.split("Braces removal (demo)")[1].split("</tr>")[0]
         self.assertIn("demo note 7731", row)
         self.assertIn("Note added", row)
+
+
+class TestVisitNoteLabCase(Base):
+    setUp = TestVisitNote.setUp
+    _post = TestVisitNote._post
+
+    def test_lab_case_from_progress_note_is_sent_and_linked(self):
+        from app.billing import lab_hold
+        lab = self.q("SELECT id FROM laboratories WHERE active = 1 LIMIT 1")["id"]
+        ctype = self.q("SELECT name FROM lab_case_types ORDER BY sort_order, id LIMIT 1")
+        if not ctype:
+            from app.views.labs import case_types
+            ctype = {"name": case_types(self.conn)[0]}
+        admin = self.login("admin")
+        page = admin.get(f"/staff/patients/{self.pid}?tab=notes").data.decode()
+        self.assertIn("+ Add lab case", page)
+        # missing case type: back to a draft that keeps the lab case
+        self._post(admin, visit_date="2025-06-05", lab_add="1", lab_lab_id=str(lab), lab_case_type="", lab_teeth="35")
+        d = self.q("SELECT * FROM visit_notes WHERE patient_id = ? AND status = 'draft' ORDER BY id DESC", (self.pid,))
+        self.assertIn('"teeth": "35"', d["lab_json"])
+        self._post(admin, visit_date="2025-06-05", draft_id=str(d["id"]), lab_add="1", lab_lab_id=str(lab), lab_case_type=ctype["name"],
+                   lab_units="2", lab_teeth="35, 46", lab_shade="A2", lab_install_on="2025-06-20", lab_instructions="Demo instructions",
+                   lab_for="Rebracket - Ordinary|35, 46")
+        v = self.q("SELECT * FROM visit_notes WHERE id = ?", (d["id"],))
+        self.assertEqual(v["status"], "saved")
+        case = self.q("SELECT * FROM lab_cases WHERE id = ?", (v["lab_case_id"],))
+        self.assertEqual((case["status"], case["units"], case["teeth"], case["install_on"], case["patient_id"]),
+                         ("sent", 2, "35, 46", "2025-06-20", self.pid))
+        self.assertTrue(v["invoice_id"])
+        item = self.q("SELECT * FROM invoice_items WHERE invoice_id = ? AND lab_case_id = ?", (v["invoice_id"], case["id"]))
+        self.assertEqual(item["description"], "Rebracket - Ordinary")
+        self.assertIn(item["id"], lab_hold(self.conn, v["invoice_id"]))      # commission waits for installation
+
+    def test_no_lab_case_without_lab_permission(self):
+        lab = self.q("SELECT id FROM laboratories WHERE active = 1 LIMIT 1")["id"]
+        front = self.login("reception.sjdm")
+        n = self.conn.scalar("SELECT COUNT(*) FROM lab_cases")
+        self._post(front, visit_date="2025-06-06", lab_add="1", lab_lab_id=str(lab), lab_case_type="Crown")
+        self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM lab_cases"), n)

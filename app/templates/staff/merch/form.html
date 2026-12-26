@@ -17,14 +17,21 @@
 <span class="hint">Pick a patient from the list to link the sale to their record. A name not in the list is saved as a walk-in.</span></div>
 </div>{% endif %}
 <h2>Products</h2>
-<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Price each (₱)</th></tr></thead><tbody>
+<div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Price each (₱)</th><th class="num">Amount</th></tr></thead><tbody>
 {% for i in range(max_lines) %}{% set ln = v.lines[i] if i < v.lines|length else {} %}
 <tr {% if i >= v.lines|length and i > 0 %}data-ms-extra hidden{% endif %}><td><label class="sr-only" for="pd{{ i }}">Product</label><select id="pd{{ i }}" name="product_{{ i }}" data-ms-product><option value="">—</option>
 {% for cat, group in prods|groupby('category') %}<optgroup label="{{ cat }}">{% for p in group %}{% set have = (stock.get(p.id) or {}).get('qty', 0) %}<option value="{{ p.id }}" data-price="{{ '%.2f'|format(p.price_cents / 100) if p.price_cents is not none else '' }}" {{ 'selected' if ln.product_id == p.id }} {{ 'disabled' if have <= 0 and ln.product_id != p.id }}>{{ p.name }}{% if p.rx_required %} (Rx){% endif %} · {% if p.price_cents is not none %}{{ p.price_cents|peso }}{% else %}no price{% endif %} · {{ have }} in stock</option>{% endfor %}</optgroup>{% endfor %}</select></td>
 <td class="num"><label class="sr-only" for="qt{{ i }}">Quantity</label><input id="qt{{ i }}" name="qty_{{ i }}" value="{{ ln.qty or '1' }}" inputmode="numeric" style="max-width:5rem;text-align:right"></td>
-<td class="num"><label class="sr-only" for="pr{{ i }}">Price</label><input id="pr{{ i }}" name="price_{{ i }}" value="{{ ln.price or '' }}" inputmode="decimal" placeholder="from price list" style="max-width:9rem;text-align:right"></td></tr>{% endfor %}
+<td class="num"><label class="sr-only" for="pr{{ i }}">Price</label><input id="pr{{ i }}" name="price_{{ i }}" value="{{ ln.price or '' }}" inputmode="decimal" placeholder="from price list" style="max-width:9rem;text-align:right"></td>
+<td class="num nowrap" data-ms-line-total style="vertical-align:middle">—</td></tr>{% endfor %}
 </tbody></table></div>
 <button type="button" class="btn btn-ghost btn-sm" data-ms-more>+ Add product</button>
+<div class="ms-summary" data-ms-summary aria-live="polite">
+<div><span>Items</span><strong data-ms-sum="items">0</strong></div>
+<div><span>Subtotal</span><strong data-ms-sum="subtotal">₱0.00</strong></div>
+<div data-ms-sum-row="discount" hidden><span>Discount</span><strong data-ms-sum="discount">−₱0.00</strong></div>
+<div class="ms-total"><span data-ms-sum="label">Total to pay</span><strong data-ms-sum="total">₱0.00</strong></div>
+</div>
 <p class="hint">Products marked (Rx) need a dentist's prescription. Out-of-stock products can't be chosen: stock them in first.</p>
 <fieldset class="merch-free mt-1"><label class="check"><input type="checkbox" name="free" value="1" data-ms-free {{ 'checked' if v.free }}> <span><strong>Free (no charge)</strong>: give these items for free. The stock is still deducted; no payment is recorded.</span></label>
 <div class="field mt-1" data-ms-free-only {{ 'hidden' if not v.free }}><label for="fr">Reason</label><input id="fr" name="free_reason" value="{{ v.free_reason }}" maxlength="200" placeholder="e.g. Freebie with braces installation"></div></fieldset>
