@@ -268,6 +268,7 @@ def lead_detail(lead_id):
 @require("followups.view")
 def followups():
     conn = get_db()
+    auto_close_booked(conn)
     fq, fp = followup_scope(g.user)
     view = request.args.get("view", "due")
     where, args = [fq], list(fp)
@@ -496,16 +497,48 @@ FU_RESULTS = {"booked": "Booked a visit", "callback": "Will call back / call aga
               "unreachable": "Can't be reached", "other": "Other"}
 
 
+# A booked visit is what these follow-ups are for: once the patient has one, the follow-up is done.
+BOOKING_KINDS = ("recall", "no_show", "treatment_plan", "lead")
+RECALL_EARLY_DAYS = 30          # a visit up to 30 days before a recall's due date counts for that recall
+_VISIT_MATCH = ("a.status NOT IN ('cancelled', 'no_show') AND a.start_at >= substr(f.created_at, 1, 10) "
+                f"AND (f.kind != 'recall' OR a.start_at >= date(f.due_at, '-{RECALL_EARLY_DAYS} days'))")
+
+
 def booked_after(conn, f):
-    """The visit booked for this follow-up's patient since the follow-up was made (not cancelled), or None."""
+    """The patient's visit that answers this follow-up (not cancelled or missed), or None: a visit on or after the day the
+    follow-up was made, whenever it was booked (the next visit is often booked before the dentist writes the recall).
+    For a recall, the visit must also be near or after the due date, so a visit long before it doesn't close it."""
     pid = f["patient_id"]
     if not pid and f["lead_id"]:
         pid = conn.scalar("SELECT patient_id FROM leads WHERE id = ?", (f["lead_id"],))
     if not pid:
         return None
     return conn.one("SELECT a.id, a.start_at, a.status, a.service_detail, s.name AS service FROM appointments a "
-                    "JOIN services s ON s.id = a.service_id WHERE a.patient_id = ? AND a.created_at >= ? "
-                    "AND a.status NOT IN ('cancelled') ORDER BY a.start_at LIMIT 1", (pid, f["created_at"]))
+                    "JOIN services s ON s.id = a.service_id, (SELECT ? AS created_at, ? AS kind, ? AS due_at) f "
+                    f"WHERE a.patient_id = ? AND {_VISIT_MATCH} ORDER BY a.start_at LIMIT 1",
+                    (f["created_at"], f["kind"], f["due_at"], pid))
+
+
+def auto_close_booked(conn, patient_id=None) -> int:
+    """Close open recall / missed-visit / treatment-plan / lead follow-ups whose patient already has a visit for them.
+    Recorded as result 'booked' with the visit's date, so the work queue and follow-up lists don't show them."""
+    where = [f"f.status = 'open' AND f.kind IN ({','.join('?' * len(BOOKING_KINDS))})"]
+    args: list = list(BOOKING_KINDS)
+    if patient_id:
+        where.append("COALESCE(f.patient_id, l.patient_id) = ?")
+        args.append(patient_id)
+    rows = conn.all("SELECT f.id, f.branch_id, f.notes, (SELECT MIN(a.start_at) FROM appointments a WHERE a.patient_id = COALESCE(f.patient_id, l.patient_id) "
+                    f"AND {_VISIT_MATCH}) AS visit FROM follow_ups f LEFT JOIN leads l ON l.id = f.lead_id WHERE " + " AND ".join(where), args)
+    n = 0
+    for r in rows:
+        if not r["visit"]:
+            continue
+        when = r["visit"][:16].replace("T", " ")
+        conn.execute("UPDATE follow_ups SET status = 'done', result = 'booked', outcome = ?, completed_at = ? WHERE id = ? AND status = 'open'",
+                     (f"Closed automatically: visit booked for {when}", now_str(), r["id"]))
+        audit.record("followup_auto_closed", "follow_up", r["id"], f"Follow-up closed: visit booked for {when}", branch_id=r["branch_id"])
+        n += 1
+    return n
 
 
 @bp.route("/followups/results")

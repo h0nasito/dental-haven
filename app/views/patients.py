@@ -463,6 +463,8 @@ def detail(patient_id):
         "SELECT a.*, s.name AS service, u.name AS dentist, b.name AS branch FROM appointments a JOIN services s ON s.id = a.service_id "
         f"LEFT JOIN users u ON u.id = a.dentist_id JOIN branches b ON b.id = a.branch_id WHERE {appt_where} ORDER BY a.start_at DESC LIMIT 50",
         appt_params)
+    from .leads import auto_close_booked
+    auto_close_booked(conn, patient_id)
     ctx["followups"] = conn.all("SELECT f.*, u.name AS assignee FROM follow_ups f LEFT JOIN users u ON u.id = f.assignee_id "
                                 "WHERE f.patient_id = ? ORDER BY f.status, f.due_at LIMIT 30", (patient_id,)) \
         if g.user.can("followups.view") else []

@@ -50,6 +50,8 @@ def home():
         data["conversion"] = round(100 * conv30 / total30) if total30 else None
     if user.can("followups.view"):
         fq, fp = followup_scope(user)
+        from .leads import auto_close_booked
+        auto_close_booked(conn)
         data["overdue"] = conn.scalar(f"SELECT COUNT(*) FROM follow_ups f WHERE f.status='open' AND f.due_at < ? AND {fq}",
                                       [now_str(), *fp])
         data["due_today"] = conn.scalar(
@@ -183,6 +185,8 @@ def queue():
             f"WHERE l.status IN ('contacted','qualified') AND l.spam = 0 AND l.next_follow_up_at IS NOT NULL AND l.next_follow_up_at < ? "
             f"AND ({lf} OR l.branch_id IS NULL) ORDER BY l.next_follow_up_at", [tomorrow, *lp])
     if user.can("followups.view"):
+        from .leads import auto_close_booked
+        auto_close_booked(conn)
         fq, fp = followup_scope(user)
         q["followups"] = conn.all(
             "SELECT f.*, p.first_name, p.last_name, l.full_name AS lead_name, u.name AS assignee FROM follow_ups f "

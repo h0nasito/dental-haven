@@ -8,7 +8,7 @@ class TestFollowupResults(Base):
         pid = self.q("SELECT id FROM patients WHERE preferred_branch_id = ? LIMIT 1", (mal,))["id"]
         fu = self.conn.insert("follow_ups", {"branch_id": mal, "patient_id": pid, "kind": "no_show", "title": "Call to rebook (demo 6631)",
                                              "due_at": "2026-12-07 10:00", "status": "open", "created_at": "2026-12-07 09:00:00"})
-        self.conn.execute("UPDATE appointments SET created_at = '2026-01-01 00:00:00' WHERE patient_id = ?", (pid,))   # older visits don't count
+        self.conn.execute("UPDATE appointments SET start_at = '2026-01-05 10:00', end_at = '2026-01-05 10:30' WHERE patient_id = ?", (pid,))   # earlier visits don't count
         r = self.login("reception.malolos")
         page = r.get(f"/staff/followups/{fu}").data.decode()
         self.assertIn("No visit booked yet", page)

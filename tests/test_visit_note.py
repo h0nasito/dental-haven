@@ -63,6 +63,7 @@ class TestVisitNote(Base):
 
     def test_cancel_visit_hides_it_and_cancels_recall(self):
         admin = self.login("admin")
+        self.conn.execute("UPDATE appointments SET status = 'cancelled' WHERE patient_id = ?", (self.pid,))   # no later visit: the recall stays open
         self._post(admin, recall_date="2025-08-09", create_bill="", visit_date="2025-06-09")
         v = self.q("SELECT * FROM visit_notes WHERE patient_id = ? AND status = 'saved' AND visit_date = '2025-06-09'", (self.pid,))
         self.assertIsNotNone(v)

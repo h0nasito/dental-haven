@@ -328,6 +328,8 @@ def _validate_and_save(conn, patient, v, appt=None):
                          audit.diff(before, after, after.keys()), v["branch_id"])
             cancel_appointment_reminders(conn, appt_id, "Rescheduled", regenerate=True)
         ensure_assignment(conn, patient["id"], v["dentist_id"], user.id)
+        from .leads import auto_close_booked
+        auto_close_booked(conn, patient["id"])
         schedule_appointment_reminders(conn, appt_id)
     return appt_id
 
