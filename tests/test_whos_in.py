@@ -24,5 +24,11 @@ class TestWhosIn(Base):
         self.assertNotIn("Private demo reason", part)          # the reason / kind of leave stays on the leave form
         self.assertIn("Bocaue Demo Three", part)
         self.assertIn("Timed out", part)
-        # a receptionist doesn't get the card
-        self.assertNotIn("Who's in today", self.login("reception.malolos").get("/staff/").data.decode())
+        # every employee sees it, all branches, but not who was late
+        rec = self.login("reception.malolos").get("/staff/").data.decode()
+        rpart = rec.split('class="card whos-in"')[1].split("</section>")[0]
+        self.assertIn("Present Demo One", rpart)
+        self.assertIn("Bocaue Demo Three", rpart)
+        self.assertIn("Leave Demo Two", rpart)
+        self.assertNotIn("Late 5 min", rpart)
+        self.assertNotIn("Private demo reason", rpart)

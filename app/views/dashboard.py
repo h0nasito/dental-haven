@@ -121,16 +121,18 @@ def home():
     data["duty_today"] = duty_on(conn, today(), mine)
     data["announcements"] = active_announcements(conn, g.user, limit=3)
     data["me_emp"] = conn.one("SELECT id FROM employees WHERE user_id = ?", (g.user.id,))
-    if g.user.is_super_admin or g.user.can("attendance.manage") or g.user.can("leave.approve"):
-        data["whos_in"] = whos_in(conn, g.user)
+    data["whos_in"] = whos_in(conn, g.user)                  # everyone: so staff can coordinate across branches
+    data["whos_in_hr"] = g.user.is_super_admin or g.user.can("attendance.manage") or g.user.can("leave.approve")
     return render_template("staff/dashboard.html", d=data, now=now())
 
 
 def whos_in(conn, user, day=None) -> list[dict]:
     """Today, per branch: who timed in (and out), and who is on approved leave. The kind of leave and its reason aren't
-    shown here (they can be health matters); HR sees them on the leave form."""
+    shown here (they can be health matters); HR sees them on the leave form. Every employee sees all branches (to
+    coordinate); a branch picked at the top narrows it to that branch."""
     day = (day or today()).isoformat()
-    bf, bp = branch_filter(user, "b.id")
+    picked = getattr(user, "active_branch_id", None)
+    bf, bp = ("b.id = ?", [picked]) if picked else ("1 = 1", [])
     branches = conn.all(f"SELECT b.id, b.name FROM branches b WHERE b.active = 1 AND {bf} ORDER BY b.sort_order, b.id", bp)
     if not branches:
         return []
