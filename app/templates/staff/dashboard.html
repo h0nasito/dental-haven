@@ -16,6 +16,13 @@
 </div>
 
 {% if d.lab is defined %}{% set L = d.lab %}{% set lab_names = d.lab_names %}{% include "staff/_lab_dashboard.html" %}{% endif %}
+{% if d.whos_in %}<section class="card whos-in" aria-label="Who's in today"><div class="card-head"><h2>👥 Who's in today</h2>{% if current_user.can('attendance.view') %}<a class="btn btn-ghost btn-sm" href="{{ url_for('people.attendance') }}">Attendance →</a>{% endif %}</div>
+<div class="whos-grid">{% for b in d.whos_in %}<div class="whos-branch"><h3>{{ b.name }} <span class="badge {{ 'badge-green' if b.in_now else '' }}">{{ b.in_now }} in</span></h3>
+{% if b.present %}<ul class="list-plain">{% for r in b.present %}<li><span class="whos-dot {{ 'out' if r.time_out else 'in' }}" aria-hidden="true"></span><strong>{{ r.full_name }}</strong>{% if r.position %} <small class="muted">{{ r.position }}</small>{% endif %}<br>
+<small class="muted">In {{ r.time_in|hm12 }}{% if r.time_out %} · out {{ r.time_out|hm12 }}{% endif %}</small>{% if r.late_minutes and not r.late_forgiven %} <span class="badge badge-amber">Late {{ r.late_minutes }} min</span>{% endif %}{% if r.field_status %} <span class="badge">Field</span>{% endif %}{% if r.time_out %} <span class="badge">Timed out</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">No one has timed in yet.</p>{% endif %}
+{% if b.leave %}<div class="whos-leave"><small class="muted">On leave</small><ul class="list-plain">{% for r in b.leave %}<li><span class="badge badge-amber">On leave{% if r.half_day %} ({{ 'morning' if r.half_day == 'am' else 'afternoon' }}){% endif %}</span> {{ r.full_name }}{% if r.end_date != r.start_date %} <small class="muted">until {{ r.end_date|date }}</small>{% endif %}</li>{% endfor %}</ul></div>{% endif %}
+</div>{% endfor %}</div></section>{% endif %}
 {% if d.clinic_week %}<section class="card cc-week" aria-label="Clinic calendar this week"><div class="card-head"><h2>📅 This week</h2><a class="btn btn-ghost btn-sm" href="{{ url_for('clinic_cal.index') }}">Clinic calendar →</a></div>
 <ul class="list-plain">{% for day, its in d.clinic_week %}{% for i in its %}<li><strong>{{ 'Today' if day == d.clinic_today else ('Tomorrow' if (day - d.clinic_today).days == 1 else day.strftime('%a %b %d')) }}</strong> · {{ i.icon }} {{ i.title }}{% if i.type == 'birthday' %} <small class="muted">birthday</small>{% elif i.time %} <small class="muted">{{ i.time }}</small>{% endif %}</li>{% endfor %}{% endfor %}</ul></section>{% endif %}
 {% if d.lab_reminders %}{% set reminders = d.lab_reminders %}{% set rem_link = True %}{% include "staff/labs/_reminders.html" %}{% endif %}

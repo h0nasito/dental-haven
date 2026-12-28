@@ -121,7 +121,38 @@ def home():
     data["duty_today"] = duty_on(conn, today(), mine)
     data["announcements"] = active_announcements(conn, g.user, limit=3)
     data["me_emp"] = conn.one("SELECT id FROM employees WHERE user_id = ?", (g.user.id,))
+    if g.user.is_super_admin or g.user.can("attendance.manage") or g.user.can("leave.approve"):
+        data["whos_in"] = whos_in(conn, g.user)
     return render_template("staff/dashboard.html", d=data, now=now())
+
+
+def whos_in(conn, user, day=None) -> list[dict]:
+    """Today, per branch: who timed in (and out), and who is on approved leave. The kind of leave and its reason aren't
+    shown here (they can be health matters); HR sees them on the leave form."""
+    day = (day or today()).isoformat()
+    bf, bp = branch_filter(user, "b.id")
+    branches = conn.all(f"SELECT b.id, b.name FROM branches b WHERE b.active = 1 AND {bf} ORDER BY b.sort_order, b.id", bp)
+    if not branches:
+        return []
+    ids = [b["id"] for b in branches]
+    marks = ",".join("?" * len(ids))
+    present = conn.all(
+        "SELECT r.branch_id, r.time_in, r.time_out, r.late_minutes, r.late_forgiven, r.field_status, e.id AS emp_id, e.full_name, e.position, "
+        "u.role FROM time_records r JOIN employees e ON e.id = r.employee_id LEFT JOIN users u ON u.id = e.user_id "
+        f"WHERE r.work_date = ? AND r.time_in IS NOT NULL AND r.time_in != '' AND r.branch_id IN ({marks}) ORDER BY r.time_in, e.full_name",
+        [day, *ids])
+    leave = conn.all(
+        "SELECT COALESCE(l.branch_id, e.primary_branch_id) AS branch_id, l.half_day, l.start_date, l.end_date, e.id AS emp_id, e.full_name, "
+        "e.position FROM leave_requests l JOIN employees e ON e.id = l.employee_id "
+        f"WHERE l.status = 'approved' AND l.start_date <= ? AND l.end_date >= ? AND COALESCE(l.branch_id, e.primary_branch_id) IN ({marks}) "
+        "ORDER BY e.full_name", [day, day, *ids])
+    out = []
+    for b in branches:
+        here = [dict(r) for r in present if r["branch_id"] == b["id"]]
+        off = [dict(r) for r in leave if r["branch_id"] == b["id"]]
+        out.append({"id": b["id"], "name": b["name"], "present": here, "leave": off,
+                    "in_now": sum(1 for r in here if not r["time_out"])})
+    return out
 
 
 def birthdays_this_week(conn, user):

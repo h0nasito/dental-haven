@@ -1189,3 +1189,13 @@ td .cashier-note { margin-bottom: .3em; }
 .mc-summary span { color: var(--muted, #64748b); font-size: .85rem; }
 .mc-summary strong { font-size: 1.05rem; }
 .mc-summary .mc-left strong { color: var(--amber-700, #b45309); }
+
+/* Dashboard: who's in today */
+.whos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+.whos-branch { border: 1px solid var(--line, #e2e8f0); border-radius: 10px; padding: .75rem .9rem; }
+.whos-branch h3 { margin: 0 0 .5rem; font-size: 1rem; display: flex; justify-content: space-between; align-items: center; }
+.whos-branch li { padding: .3rem 0; border-top: 1px solid var(--line-2, #f1f5f9); }
+.whos-branch li:first-child { border-top: 0; }
+.whos-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #16a34a; vertical-align: middle; }
+.whos-dot.out { background: #94a3b8; }
+.whos-leave { margin-top: .5rem; padding-top: .4rem; border-top: 1px dashed var(--line, #e2e8f0); }
