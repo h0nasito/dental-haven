@@ -148,7 +148,8 @@ def index():
                                                    "created_at": now_str(), "updated_at": now_str()})
             sug = suggested_lines(conn, loc["id"])
             for i, ln in enumerate(sug):
-                conn.insert("inventory_order_lines", {**ln, "order_id": oid, "sort_order": i})
+                sup = conn.scalar("SELECT supplier FROM inventory_items WHERE id = ?", (ln["item_id"],)) if ln.get("item_id") else ""
+                conn.insert("inventory_order_lines", {**ln, "order_id": oid, "sort_order": i, "supplier": ln.get("supplier") or sup or ""})
             audit.record("inventory_order_created", "inventory_order", oid, f"Order list {loc['name']} {month}", branch_id=loc["branch_id"])
         flash(f"Order list started with {len(sug)} low or out-of-stock item{'s' if len(sug) != 1 else ''}. Check the quantities and add what else is needed."
               if sug else "Order list started. Add the items you need.", "success")
@@ -170,6 +171,73 @@ def index():
         "SELECT 1 AS x FROM inventory_orders WHERE location_id = ? AND for_month = ? AND status != 'cancelled'", (x["id"], nm))]
     return render_template("staff/inventory/orders.html", rows=rows, locs=locs, status=status, statuses=STATUSES, next_month=nm,
                            month_label=month_label, missing=missing, due=month_end(), can_make=can_make(), can_approve=can_approve())
+
+
+@bp.route("/cost")
+@login_required
+def cost():
+    """Monthly supplies total for finance: the amount of the month's supply orders (approved, ordered, received), per
+    branch and per supplier, ordered vs. arrived, so it can be recorded under Expenses (supplies)."""
+    if not (can_make() or can_approve() or g.user.can("expenses.view") or g.user.can("expenses.add") or g.user.can("reports.sales")):
+        abort(403)
+    conn = get_db()
+    month = request.args.get("month") or next_month()
+    if not re.match(r"^\d{4}-\d{2}$", month):
+        month = next_month()
+    locs = conn.all("SELECT l.id, l.name, l.branch_id FROM inventory_locations l WHERE l.active = 1 ORDER BY l.sort_order, l.id")
+    if not g.user.is_super_admin:
+        mine = {x["id"] for x in user_locations(conn)} | {l["id"] for l in locs if l["branch_id"] in g.user.branch_ids}
+        locs = [l for l in locs if l["id"] in mine]
+    ids = [l["id"] for l in locs] or [0]
+    rows = conn.all("SELECT o.id AS order_id, o.status, o.location_id, l.name AS location, ln.name, ln.unit, ln.supplier, ln.qty, ln.approved_qty, "
+                    "ln.received_qty, ln.unit_price_cents FROM inventory_order_lines ln JOIN inventory_orders o ON o.id = ln.order_id "
+                    "JOIN inventory_locations l ON l.id = o.location_id "
+                    f"WHERE o.for_month = ? AND o.status IN ('approved', 'ordered', 'received') AND o.location_id IN ({','.join('?' * len(ids))}) "
+                    "ORDER BY l.sort_order, l.name, ln.supplier, ln.name", [month, *ids])
+    by_branch: dict[int, dict] = {}
+    by_supplier: dict[str, dict] = {}
+    no_price = []
+    for r in rows:
+        q = r["approved_qty"] if r["approved_qty"] is not None else r["qty"]
+        price = r["unit_price_cents"]
+        if price is None:
+            no_price.append(r)
+            price = 0
+        ordered = round(q * price)
+        arrived = round((r["received_qty"] or 0) * price)
+        b = by_branch.setdefault(r["location_id"], {"name": r["location"], "ordered": 0, "arrived": 0, "lines": 0, "orders": set()})
+        b["ordered"] += ordered
+        b["arrived"] += arrived
+        b["lines"] += 1
+        b["orders"].add(r["order_id"])
+        sp = by_supplier.setdefault((r["supplier"] or "").strip() or "No supplier set", {"ordered": 0, "arrived": 0, "lines": 0})
+        sp["ordered"] += ordered
+        sp["arrived"] += arrived
+        sp["lines"] += 1
+    total = {"ordered": sum(b["ordered"] for b in by_branch.values()), "arrived": sum(b["arrived"] for b in by_branch.values())}
+    if request.args.get("format") == "csv":
+        if not g.user.can("reports.export") and not g.user.is_super_admin:
+            abort(403)
+        import csv
+        import io
+        from flask import Response
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Month", "Branch", "Supplier", "Item", "Unit", "Qty ordered", "Qty arrived", "Unit price", "Amount ordered", "Amount arrived"])
+        for r in rows:
+            q = r["approved_qty"] if r["approved_qty"] is not None else r["qty"]
+            p_ = r["unit_price_cents"]
+            w.writerow([month, r["location"], r["supplier"], r["name"], r["unit"], q, r["received_qty"] or 0, (p_ or 0) / 100,
+                        round(q * (p_ or 0)) / 100, round((r["received_qty"] or 0) * (p_ or 0)) / 100])
+        audit.record("report_exported", "report", None, f"Monthly supplies total {month}")
+        return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="supplies-total-{month}.csv"', "Cache-Control": "no-store"})
+    y, m = int(month[:4]), int(month[5:])
+    prev_m = f"{y - (m == 1)}-{(m - 2) % 12 + 1:02d}"
+    next_m = f"{y + (m == 12)}-{m % 12 + 1:02d}"
+    return render_template("staff/inventory/order_cost.html", month=month, label=month_label(month), prev_m=prev_m, next_m=next_m,
+                           by_branch=list(by_branch.values()), by_supplier=sorted(by_supplier.items(), key=lambda kv: -kv[1]["ordered"]),
+                           total=total, no_price=no_price, lines=len(rows))
 
 
 @bp.route("/total", methods=["GET", "POST"])
@@ -199,11 +267,13 @@ def total():
             for o in orders:
                 if o["status"] == "approved":
                     conn.execute("UPDATE inventory_orders SET status = 'ordered', ordered_at = ? WHERE id = ?", (now_str(), o["id"]))
+                    from .shipments import create_for_order
+                    create_for_order(conn, o["id"], g.user.id)
                     audit.record("inventory_order_ordered", "inventory_order", o["id"], f"Order list {o['location']} {month}: ordered (total order)",
                                  branch_id=o["branch_id"])
                     n += 1
         flash(f"{n} approved order list{'s' if n != 1 else ''} marked as ordered from the supplier. Each branch confirms "
-              "“Received” on its own list when its items arrive." if n else "No approved lists to mark.", "success" if n else "info")
+              "the items under Inventory → Incoming Shipments when they arrive." if n else "No approved lists to mark.", "success" if n else "info")
         return redirect(url_for("inv_orders.total", month=month, which=which))
     cols = [{"id": o["id"], "location": o["location"], "status": o["status"]} for o in orders]
     items: dict[str, dict] = {}
@@ -245,7 +315,7 @@ def order(order_id):
         back = redirect(url_for("inv_orders.order", order_id=order_id))
         if action in ("save", "add", "remove", "submit") and not editable:
             abort(403)
-        if action in ("approve", "return", "ordered", "receive") and not can_approve():
+        if action in ("approve", "return", "ordered", "receive", "shipments") and not can_approve():
             abort(403)
         if action in ("unapprove", "void"):
             if not can_void():
@@ -282,13 +352,15 @@ def order(order_id):
                                 taken += 1
                     conn.execute("UPDATE inventory_orders SET status = 'cancelled', review_note = ?, updated_at = ? WHERE id = ?",
                                  (f"Voided: {reason}", now_str(), order_id))
+                    conn.execute("UPDATE shipments SET status = 'cancelled', updated_at = ? WHERE order_id = ? AND status IN ('on_the_way', 'partial')",
+                                 (now_str(), order_id))
                     flash("Order list voided." + (f" Received quantities of {taken} item{'s' if taken != 1 else ''} were taken back out of stock."
                                                    if taken else ""), "success")
                 audit.record(f"inventory_order_{action}", "inventory_order", order_id,
                              f"Order list {o['location']} {o['for_month']}: {'approval undone' if action == 'unapprove' else 'voided'}",
                              {"reason": reason, "status_before": o["status"]}, branch_id=o["branch_id"])
             return back
-        allowed_from = {"submit": ("draft",), "approve": ("submitted",), "return": ("submitted",), "ordered": ("approved",),
+        allowed_from = {"submit": ("draft",), "approve": ("submitted",), "return": ("submitted",), "ordered": ("approved",), "shipments": ("approved", "ordered"),
                         "receive": ("approved", "ordered"), "cancel": ("draft", "submitted", "approved")}
         if action in allowed_from and o["status"] not in allowed_from[action]:
             flash("This order list has already moved on. Refresh the page.", "error")
@@ -303,8 +375,9 @@ def order(order_id):
                         q = parse_qty(f.get(f"qty_{ln['id']}"))
                         if q is not None and q > 0:
                             price = parse_money(f.get(f"price_{ln['id']}")) if f.get(f"price_{ln['id']}") else ln["unit_price_cents"]
-                            conn.execute("UPDATE inventory_order_lines SET qty = ?, note = ?, unit_price_cents = ? WHERE id = ?",
-                                         (q, clean(f.get(f"note_{ln['id']}"), 200), price, ln["id"]))
+                            sup = clean(f.get(f"supplier_{ln['id']}"), 80) if f"supplier_{ln['id']}" in f else ln["supplier"]
+                            conn.execute("UPDATE inventory_order_lines SET qty = ?, note = ?, unit_price_cents = ?, supplier = ? WHERE id = ?",
+                                         (q, clean(f.get(f"note_{ln['id']}"), 200), price, sup, ln["id"]))
                 if action != "approve":
                     conn.execute("UPDATE inventory_orders SET notes = ?, updated_at = ? WHERE id = ?", (clean(f.get("notes"), 1000), now_str(), order_id))
             if action == "add":
@@ -320,7 +393,9 @@ def order(order_id):
                 else:
                     conn.insert("inventory_order_lines", {"order_id": order_id, "item_id": it["id"] if it else None, "name": it["name"] if it else name,
                                                           "unit": it["unit"] if it else clean(f.get("unit"), 30), "qty": q,
-                                                          "unit_price_cents": it["unit_price_cents"] if it else parse_money(f.get("price") or ""),
+                                                          "unit_price_cents": (parse_money(f.get("price")) if (f.get("price") or "").strip() else None)
+                                                          if not it or (f.get("price") or "").strip() else it["unit_price_cents"],
+                                                          "supplier": clean(f.get("supplier"), 80) or (it["supplier"] if it else ""),
                                                           "note": clean(f.get("note"), 200), "sort_order": len(lines)})
                 flash("Item added." if it or dup else "Item added (not in the item list: typed as written).", "success")
             elif action == "remove":
@@ -348,8 +423,20 @@ def order(order_id):
                 flash("Approved.", "success")
             elif action == "ordered":
                 conn.execute("UPDATE inventory_orders SET status = 'ordered', ordered_at = ? WHERE id = ?", (now_str(), order_id))
-                flash("Marked as ordered from the supplier.", "success")
+                from .shipments import create_for_order
+                n = create_for_order(conn, order_id, g.user.id)
+                flash("Marked as ordered from the supplier." + (f" {n} incoming shipment{'s' if n != 1 else ''} made (one per supplier): "
+                                                                 "add the courier and tracking no. under Incoming Shipments." if n else ""), "success")
+            elif action == "shipments":
+                if o["status"] not in ("approved", "ordered") or not can_approve():
+                    abort(403)
+                from .shipments import create_for_order
+                n = create_for_order(conn, order_id, g.user.id)
+                flash(f"{n} incoming shipment{'s' if n != 1 else ''} made." if n else "Every item is already in a shipment.", "success")
             elif action == "receive":
+                if conn.scalar("SELECT 1 FROM shipments WHERE order_id = ? AND status != 'cancelled'", (order_id,)):
+                    flash("This order has incoming shipments: receive the items there (Inventory → Incoming Shipments).", "error")
+                    return back
                 loc = conn.one("SELECT * FROM inventory_locations WHERE id = ?", (o["location_id"],))
                 added = 0
                 for ln in lines:
@@ -368,6 +455,8 @@ def order(order_id):
                 if not (can_approve() or (o["status"] in ("draft", "submitted") and o["created_by"] == g.user.id)):
                     abort(403)
                 conn.execute("UPDATE inventory_orders SET status = 'cancelled', updated_at = ? WHERE id = ?", (now_str(), order_id))
+                conn.execute("UPDATE shipments SET status = 'cancelled', updated_at = ? WHERE order_id = ? AND status IN ('on_the_way', 'partial')",
+                             (now_str(), order_id))
                 flash("Order list cancelled.", "success")
             elif action == "save":
                 flash("Saved.", "success")
@@ -379,7 +468,14 @@ def order(order_id):
     items = conn.all("SELECT name, unit FROM inventory_items WHERE active = 1 AND scope = ? ORDER BY name", (_scope(conn, o),))
     total = sum(round((ln["approved_qty"] if ln["approved_qty"] is not None else ln["qty"]) * ln["unit_price_cents"])
                 for ln in lines if ln["unit_price_cents"] is not None)
-    return render_template("staff/inventory/order.html", o=o, can_void=can_void(), lines=lines, items=items, statuses=STATUSES, month_label=month_label,
+    ships = conn.all("SELECT s.*, (SELECT COUNT(*) FROM shipment_lines x WHERE x.shipment_id = s.id) AS n_items FROM shipments s "
+                     "WHERE s.order_id = ? ORDER BY s.id", (order_id,))
+    in_ship = {r["order_line_id"] for r in conn.all("SELECT sl.order_line_id FROM shipment_lines sl JOIN shipments s ON s.id = sl.shipment_id "
+                                                    "WHERE s.order_id = ? AND s.status != 'cancelled'", (order_id,))}
+    return render_template("staff/inventory/order.html", o=o, can_void=can_void(), lines=lines, suppliers=supplier_names(conn),
+                           shipments=ships, ship_status=__import__("app.views.shipments", fromlist=["STATUS"]).STATUS,
+                           unshipped=[ln for ln in lines if ln["id"] not in in_ship],
+                           by_supplier=group_by_supplier(lines), items=items, statuses=STATUSES, month_label=month_label,
                            editable=editable, can_approve=can_approve(), can_make=can_make(), total=total, fmt_qty=fmt_qty, peso=peso)
 
 
@@ -389,8 +485,79 @@ def order_print(order_id):
     _guard()
     conn = get_db()
     o = _order(conn, order_id)
-    return render_template("staff/inventory/order_print.html", o=o, lines=_lines(conn, order_id), statuses=STATUSES, month_label=month_label,
-                           fmt_qty=fmt_qty)
+    lines = _lines(conn, order_id)
+    return render_template("staff/inventory/order_print.html", o=o, lines=lines, statuses=STATUSES, month_label=month_label,
+                           fmt_qty=fmt_qty, groups=group_by_supplier(lines), checklist=request.args.get("list") != "plain")
+
+
+def supplier_names(conn) -> list[str]:
+    return [r["name"] for r in conn.all("SELECT name FROM suppliers WHERE active = 1 ORDER BY sort_order, name")]
+
+
+def group_by_supplier(lines) -> list[dict]:
+    """Order lines grouped by supplier (no supplier last), each with its estimated subtotal."""
+    groups: dict[str, dict] = {}
+    for ln in lines:
+        key = (ln["supplier"] or "").strip() or "No supplier set"
+        gr = groups.setdefault(key, {"name": key, "lines": [], "total": 0})
+        gr["lines"].append(ln)
+        q = ln["approved_qty"] if ln["approved_qty"] is not None else ln["qty"]
+        if ln["unit_price_cents"] is not None:
+            gr["total"] += round(q * ln["unit_price_cents"])
+    return sorted(groups.values(), key=lambda gr: (gr["name"] == "No supplier set", gr["name"].lower()))
+
+
+@bp.route("/suppliers", methods=["GET", "POST"])
+@login_required
+def suppliers():
+    """Suppliers list: online shops and distributors the clinic orders from."""
+    _guard()
+    conn = get_db()
+    can_edit = can_approve() or g.user.can("inventory.manage")
+    if request.method == "POST":
+        if not can_edit:
+            abort(403)
+        f = request.form
+        sid = to_int(f.get("id"))
+        action = f.get("action") or "save"
+        if action in ("hide", "show") and sid:
+            conn.execute("UPDATE suppliers SET active = ? WHERE id = ?", (1 if action == "show" else 0, sid))
+            flash("Supplier " + ("shown again." if action == "show" else "hidden from the lists."), "success")
+            return redirect(url_for("inv_orders.suppliers"))
+        name = clean(f.get("name"), 80)
+        link = clean(f.get("link"), 300)
+        if link and not re.match(r"^https?://", link):
+            link = "https://" + link
+        vals = {"name": name, "kind": f.get("kind") if f.get("kind") in SUPPLIER_KINDS else "online", "contact": clean(f.get("contact"), 150),
+                "link": link, "notes": clean(f.get("notes"), 300)}
+        if not name:
+            flash("Enter the supplier name.", "error")
+        elif conn.scalar("SELECT 1 FROM suppliers WHERE lower(name) = lower(?) AND id != ?", (name, sid or 0)):
+            flash(f"{name} is already in the list.", "error")
+        elif sid:
+            old = conn.one("SELECT name FROM suppliers WHERE id = ?", (sid,))
+            if not old:
+                abort(404)
+            conn.update("suppliers", sid, vals)
+            if old["name"] != name:     # keep open order lists and items pointing to it
+                conn.execute("UPDATE inventory_order_lines SET supplier = ? WHERE supplier = ? AND order_id IN "
+                             "(SELECT id FROM inventory_orders WHERE status NOT IN ('received', 'cancelled'))", (name, old["name"]))
+                conn.execute("UPDATE inventory_items SET supplier = ? WHERE supplier = ?", (name, old["name"]))
+            audit.record("supplier_saved", "supplier", sid, f"Supplier saved: {name}")
+            flash("Supplier saved.", "success")
+        else:
+            sid = conn.insert("suppliers", {**vals, "sort_order": (conn.scalar("SELECT MAX(sort_order) FROM suppliers") or 0) + 1,
+                                            "created_at": now_str()})
+            audit.record("supplier_added", "supplier", sid, f"Supplier added: {name}")
+            flash(f"Supplier added: {name}.", "success")
+        return redirect(url_for("inv_orders.suppliers"))
+    rows = conn.all("SELECT s.*, (SELECT COUNT(*) FROM inventory_order_lines l WHERE l.supplier = s.name) AS used, "
+                    "(SELECT COUNT(*) FROM inventory_items i WHERE i.supplier = s.name AND i.active = 1) AS n_items "
+                    "FROM suppliers s ORDER BY s.active DESC, s.sort_order, s.name")
+    return render_template("staff/inventory/suppliers.html", rows=rows, can_edit=can_edit, kinds=SUPPLIER_KINDS)
+
+
+SUPPLIER_KINDS = {"online": "Online shop", "distributor": "Dental distributor", "store": "Local store", "other": "Other"}
 
 
 def run_reminders(conn) -> int:

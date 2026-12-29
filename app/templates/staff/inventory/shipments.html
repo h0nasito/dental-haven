@@ -1,0 +1,22 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Incoming Shipments{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Incoming Shipments</h1><p>Parcels on the way from the supply orders, one per supplier. Add the courier and tracking no.; when it arrives, tick the items and add a photo. Received items go into stock.</p></div>
+<a class="btn btn-ghost btn-sm" href="{{ url_for('inv_orders.index') }}">Supply orders</a></div>
+<div class="grid grid-3" style="margin-bottom:1rem">
+<a class="stat" href="{{ url_for('shipments.index', show='open') }}"><div class="label">On the way</div><div class="value">{{ counts.open or 0 }}</div></a>
+<a class="stat" href="{{ url_for('shipments.index', show='open') }}"><div class="label">Expected today</div><div class="value">{{ counts.today or 0 }}</div></a>
+<a class="stat" href="{{ url_for('shipments.index', show='open') }}"><div class="label">Late</div><div class="value {{ 'text-warn' if counts.late }}">{{ counts.late or 0 }}</div><div class="sub">past the expected date</div></a></div>
+<form class="toolbar" method="get">
+<div class="field"><label for="sh-s">Show</label><select id="sh-s" name="show">{% for k, l in [('open', 'On the way'), ('arrived', 'Arrived'), ('cancelled', 'Cancelled'), ('all', 'All')] %}<option value="{{ k }}" {{ 'selected' if show == k }}>{{ l }}</option>{% endfor %}</select></div>
+{% if locs|length > 1 %}<div class="field"><label for="sh-l">Branch</label><select id="sh-l" name="location"><option value="">All</option>{% for l in locs %}<option value="{{ l.id }}" {{ 'selected' if loc == l.id }}>{{ l.name }}</option>{% endfor %}</select></div>{% endif %}
+<button class="btn btn-secondary">Show</button></form>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Supplier</th><th>Branch · order</th><th>Courier · tracking no.</th><th>Expected</th><th class="num">Items</th><th>Status</th><th></th></tr></thead><tbody>
+{% for s in rows %}<tr><td><a href="{{ url_for('shipments.shipment', sid=s.id) }}"><strong>{{ s.supplier or 'No supplier set' }}</strong></a></td>
+<td>{{ s.location }}<br><small class="muted">{{ month_label(s.for_month) }} order</small></td>
+<td>{{ s.courier or '—' }}{% if s.tracking_no %}<br><small class="mono">{{ s.tracking_no }}</small>{% elif s.status in ('on_the_way', 'partial') %}<br><small class="text-warn">no tracking no. yet</small>{% endif %}</td>
+<td class="nowrap">{% if s.expected_on %}{{ s.expected_on|date }}{% if s.status in ('on_the_way', 'partial') %}{% if s.expected_on < today %}<br><span class="badge badge-red">Late</span>{% elif s.expected_on == today %}<br><span class="badge badge-amber">Today</span>{% endif %}{% endif %}{% else %}—{% endif %}</td>
+<td class="num">{{ s.done }} / {{ s.n_items }}</td><td><span class="badge {{ STATUS[s.status][1] }}">{{ STATUS[s.status][0] }}</span>{% if s.photo_stored %} <span title="Photo added">📷</span>{% endif %}</td>
+<td class="nowrap"><a class="btn btn-ghost btn-sm" href="{{ url_for('shipments.shipment', sid=s.id) }}">{{ 'Receive' if s.status in ('on_the_way', 'partial') else 'Open' }}</a> <a class="btn btn-ghost btn-sm" href="{{ url_for('shipments.print_view', sid=s.id) }}" target="_blank">🖨</a></td></tr>
+{% else %}<tr><td colspan="7" class="empty">No shipments here. Shipments are made when a supply order is marked ordered.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

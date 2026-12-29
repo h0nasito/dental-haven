@@ -1,0 +1,33 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Shipment · {{ s.supplier or 'No supplier set' }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('shipments.index') }}">← Incoming Shipments</a></p>
+<div class="page-head"><div><h1>{{ s.supplier or 'No supplier set' }} <span class="badge {{ STATUS[s.status][1] }}">{{ STATUS[s.status][0] }}</span></h1>
+<p>{{ s.location }} · <a href="{{ url_for('inv_orders.order', order_id=s.order_id) }}">{{ month_label(s.for_month) }} supply order</a>{% if s.received_at %} · received by {{ s.received_by_name }} on {{ s.received_at|dt }}{% endif %}</p></div>
+<a class="btn btn-secondary btn-sm" href="{{ url_for('shipments.print_view', sid=s.id) }}" target="_blank">🖨 Print checklist</a></div>
+{% set open = s.status in ('on_the_way', 'partial') %}
+<div class="card"><h2 style="margin-top:0">Tracking</h2>
+{% if open %}<form method="post" class="form-grid">{{ csrf() }}<input type="hidden" name="action" value="details">
+<div class="field"><label for="sc">Courier</label><input id="sc" name="courier" list="couriers" value="{{ s.courier }}" maxlength="60" placeholder="e.g. SPX Express"><datalist id="couriers">{% for c in couriers %}<option value="{{ c }}">{% endfor %}</datalist></div>
+<div class="field"><label for="st">Tracking no.</label><input id="st" name="tracking_no" value="{{ s.tracking_no }}" maxlength="80" class="mono"></div>
+<div class="field"><label for="se">Expected arrival</label><input id="se" type="date" name="expected_on" value="{{ s.expected_on or '' }}"></div>
+<div class="field"><label for="sn">Notes</label><input id="sn" name="notes" value="{{ s.notes }}" maxlength="300" placeholder="e.g. Shopee order no."></div>
+<div style="grid-column:1/-1"><button class="btn btn-secondary">Save</button></div></form>
+{% else %}<dl class="kv"><dt>Courier</dt><dd>{{ s.courier or '—' }}</dd><dt>Tracking no.</dt><dd class="mono">{{ s.tracking_no or '—' }}</dd><dt>Expected</dt><dd>{{ s.expected_on|date if s.expected_on else '—' }}</dd>{% if s.notes %}<dt>Notes</dt><dd>{{ s.notes }}</dd>{% endif %}</dl>{% endif %}</div>
+<form method="post" enctype="multipart/form-data" class="card mt-1">{{ csrf() }}<input type="hidden" name="action" value="receive">
+<h2 style="margin-top:0">Items {% if open %}<small class="muted">· tick what arrived</small>{% endif %}</h2>
+<div class="table-wrap"><table><thead><tr><th>Arrived</th><th>Item</th><th class="num">Ordered</th><th class="num">Received</th><th>Note</th></tr></thead><tbody>
+{% for ln in lines %}{% set full = (ln.received_qty or 0) >= ln.qty %}<tr>
+<td>{% if open %}<input type="checkbox" name="arrived_{{ ln.id }}" value="1" aria-label="{{ ln.name }} arrived" {% if full %}checked{% endif %} data-ship-tick>{% else %}{{ '✓' if ln.received_qty else '—' }}{% endif %}</td>
+<td><strong>{{ ln.name }}</strong>{% if ln.unit %} <small class="muted">({{ ln.unit }})</small>{% endif %}{% if not ln.item_id %}<br><small class="muted">Not in the item list: not added to stock</small>{% endif %}</td>
+<td class="num">{{ fmt_qty(ln.qty) }}</td>
+<td class="num">{% if open %}<input name="qty_{{ ln.id }}" value="{{ fmt_qty(ln.received_qty if ln.received_qty else ln.qty) }}" inputmode="decimal" style="width:5.5em" aria-label="Quantity received of {{ ln.name }}">{% else %}{{ fmt_qty(ln.received_qty or 0) }}{% if ln.received_qty < ln.qty %} <span class="badge badge-amber">short {{ fmt_qty(ln.qty - ln.received_qty) }}</span>{% endif %}{% endif %}</td>
+<td><small class="muted">{{ ln.note }}</small></td></tr>{% endfor %}</tbody></table></div>
+<div class="ship-photo">{% if s.photo_stored %}<p><span class="badge badge-green">📷 Photo added</span> <a href="{{ url_for('shipments.photo', sid=s.id) }}" target="_blank" rel="noopener">View photo</a></p>{% endif %}
+{% if open %}<label>{{ 'Replace the photo' if s.photo_stored else 'Photo of the parcel or receipt' }}{% if not s.photo_stored %} <small class="muted">(required to receive)</small>{% endif %}<input type="file" name="photo" accept="image/*,application/pdf" {% if not s.photo_stored %}required{% endif %}></label>
+<label class="check mt-1"><input type="checkbox" name="close" value="1"> <span>Nothing more is coming from this shipment (close it even if some items are short)</span></label>
+<div class="mt-1"><button class="btn btn-primary" data-confirm="Save the received items and add them to {{ s.location }} stock?">Save received items</button></div>{% endif %}</div>
+</form>
+{% if open %}<details class="card mt-1"><summary>Cancel this shipment</summary><form method="post" class="toolbar mt-1">{{ csrf() }}<input type="hidden" name="action" value="cancel"><div class="field"><label for="scr">Reason</label><input id="scr" name="reason" maxlength="200" required placeholder="e.g. the seller cancelled"></div><button class="btn btn-secondary btn-sm">Cancel shipment</button></form></details>
+{% elif s.status == 'arrived' and not s.photo_stored %}<form method="post" enctype="multipart/form-data" class="card mt-1 toolbar">{{ csrf() }}<input type="hidden" name="action" value="photo"><div class="field"><label for="sp">Add a photo</label><input id="sp" type="file" name="photo" accept="image/*,application/pdf" required></div><button class="btn btn-secondary btn-sm">Save photo</button></form>{% endif %}
+{% endblock %}

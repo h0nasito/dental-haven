@@ -45,6 +45,7 @@
 <div class="field"><label for="et">Time</label><input id="et" type="time" name="expense_time" value="{{ now_hm }}"></div></div>
 <div class="field"><label for="eb">Branch</label><select id="eb" name="branch_id" required>{% for b in branches %}<option value="{{ b.id }}" {% if current_user.active_branch_id == b.id %}selected{% endif %}>{{ b.name }}</option>{% endfor %}</select></div>
 <div class="field"><label for="ec">Category</label><select id="ec" name="category" required>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></div>
+<div class="field"><label for="edp">Department <small class="muted">(optional, for the budget)</small></label><select id="edp" name="department"><option value="">From the category</option>{% for d in departments %}<option>{{ d }}</option>{% endfor %}</select></div>
 <div class="field"><label for="ei">Item / name</label><input id="ei" name="item" maxlength="150" placeholder="e.g. Gloves (box), Meralco bill, Lunch for staff"></div>
 <div class="field"><label for="edsc">Description</label><input id="edsc" name="description" maxlength="300" placeholder="Details (size, brand, purpose)"></div>
 <div class="form-grid">

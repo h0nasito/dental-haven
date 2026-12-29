@@ -28,7 +28,8 @@ CATEGORIES = ["Dental supplies", "Laboratory fees", "Rent", "Electricity", "Wate
               "Equipment & maintenance", "Marketing & advertising", "Professional fees", "Taxes, permits & licenses",
               "Transportation & delivery", "Office supplies", "Pantry & cleaning supplies", "Food & meals", "Repairs",
               "Miscellaneous"]
-OLD_CATEGORIES = ["Utilities (power, water, internet)"]   # still shown on old entries; no longer offered for new ones
+OLD_CATEGORIES = ["Utilities (power, water, internet)"]
+from ..budget import DEPARTMENTS  # noqa: E402   # still shown on old entries; no longer offered for new ones
 
 
 def _scope(alias="e"):
@@ -81,7 +82,7 @@ def index():
                     return redirect(url_for("expenses.index"))
                 stored_all.append(stored)
             eid = conn.insert("expenses", {"branch_id": branch_id, "expense_date": d.isoformat(), "expense_time": tm or now().strftime("%H:%M"),
-                                           "category": category, "item": item, "description": clean(request.form.get("description"), 300),
+                                           "category": category, "department": request.form.get("department") if request.form.get("department") in DEPARTMENTS else "", "item": item, "description": clean(request.form.get("description"), 300),
                                            "qty": qty, "unit_price_cents": unit, "spent_by": clean(request.form.get("spent_by"), 120) or g.user.name,
                                            "payee": clean(request.form.get("payee"), 150), "amount_cents": amount, "method": method,
                                            "reference": clean(request.form.get("reference"), 80), "notes": clean(request.form.get("notes"), 500),
@@ -119,7 +120,7 @@ def index():
         ids = [r["id"] for r in rows]
         for x in conn.all(f"SELECT id, expense_id FROM expense_receipts WHERE expense_id IN ({','.join('?' * len(ids))}) ORDER BY id", ids):
             receipts.setdefault(x["expense_id"], []).append(x["id"])
-    return render_template("staff/expenses/index.html", rows=rows, receipts=receipts, max_receipts=MAX_RECEIPTS, start=start, end=end, status=status, category=category, branch=branch,
+    return render_template("staff/expenses/index.html", departments=DEPARTMENTS, rows=rows, receipts=receipts, max_receipts=MAX_RECEIPTS, start=start, end=end, status=status, category=category, branch=branch,
                            categories=CATEGORIES, by_cat=sorted(by_cat.items(), key=lambda x: -x[1]), totals=totals,
                            branches=branches_for_user(g.user), today=today().isoformat(), now_hm=now().strftime("%H:%M"))
 

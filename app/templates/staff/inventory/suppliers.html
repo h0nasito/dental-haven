@@ -1,0 +1,25 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Suppliers{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Suppliers</h1><p>Where supplies are ordered from. Each item on a monthly order list gets a supplier, and the printed checklist is grouped by supplier.</p></div>
+<a class="btn btn-secondary btn-sm" href="{{ url_for('inv_orders.index') }}">Supply orders</a></div>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Supplier</th><th>Type</th><th>Contact / link</th><th class="num">Items</th><th class="num">Ordered lines</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
+{% for s in rows %}<tr {% if not s.active %}style="opacity:.6"{% endif %}><td><strong>{{ s.name }}</strong>{% if not s.active %} <span class="badge">Hidden</span>{% endif %}{% if s.notes %}<br><small class="muted">{{ s.notes }}</small>{% endif %}</td>
+<td>{{ kinds.get(s.kind, s.kind) }}</td><td>{{ s.contact or '' }}{% if s.link %}<br><a href="{{ s.link }}" target="_blank" rel="noopener noreferrer"><small>{{ s.link|truncate(40) }}</small></a>{% endif %}</td>
+<td class="num">{{ s.n_items }}</td><td class="num">{{ s.used }}</td>
+{% if can_edit %}<td class="nowrap"><details><summary class="btn btn-ghost btn-sm">Edit</summary><form method="post" class="stack mt-1" style="min-width:240px">{{ csrf() }}<input type="hidden" name="id" value="{{ s.id }}">
+<label>Name<input name="name" value="{{ s.name }}" maxlength="80" required></label>
+<label>Type<select name="kind">{% for k, l in kinds.items() %}<option value="{{ k }}" {% if s.kind == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+<label>Contact<input name="contact" value="{{ s.contact }}" maxlength="150" placeholder="Agent, mobile or email"></label>
+<label>Store link<input name="link" value="{{ s.link }}" maxlength="300" placeholder="https://"></label>
+<label>Notes<input name="notes" value="{{ s.notes }}" maxlength="300"></label>
+<div class="row" style="gap:.4rem"><button class="btn btn-primary btn-sm">Save</button><button class="btn btn-ghost btn-sm" name="action" value="{{ 'hide' if s.active else 'show' }}">{{ 'Hide' if s.active else 'Show again' }}</button></div></form></details></td>{% endif %}</tr>
+{% else %}<tr><td colspan="6" class="empty">No suppliers yet.</td></tr>{% endfor %}</tbody></table></div></div>
+{% if can_edit %}<div class="card mt-1"><h2 style="margin-top:0">Add a supplier</h2><form method="post" class="form-grid">{{ csrf() }}
+<div class="field"><label for="sn">Name</label><input id="sn" name="name" maxlength="80" required placeholder="e.g. a dental depot"></div>
+<div class="field"><label for="sk">Type</label><select id="sk" name="kind">{% for k, l in kinds.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+<div class="field"><label for="sc">Contact</label><input id="sc" name="contact" maxlength="150"></div>
+<div class="field"><label for="sl">Store link</label><input id="sl" name="link" maxlength="300" placeholder="https://"></div>
+<div class="field"><label for="so">Notes</label><input id="so" name="notes" maxlength="300"></div>
+<div style="grid-column:1/-1"><button class="btn btn-primary">Add supplier</button></div></form></div>{% endif %}
+{% endblock %}

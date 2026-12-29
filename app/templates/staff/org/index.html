@@ -1,0 +1,45 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Org chart{% endblock %}
+{% macro pos_options(selected, skip=None) %}<option value="">— Top of the chart —</option>{% for x in positions if x.id != skip %}<option value="{{ x.id }}" {% if selected == x.id %}selected{% endif %}>{{ x.title }}{% if x.branch %} ({{ x.branch }}){% endif %}</option>{% endfor %}{% endmacro %}
+{% macro branch_options(selected) %}<option value="">All branches</option>{% for b in branches %}<option value="{{ b.id }}" {% if selected == b.id %}selected{% endif %}>{{ b.name }}</option>{% endfor %}{% endmacro %}
+{% macro node(p) %}<li><div class="org-box" id="pos-{{ p.id }}">
+<div class="org-title">{{ p.title }}</div>
+{% if p.branch or p.note %}<div class="org-sub">{{ p.branch or '' }}{% if p.branch and p.note %} · {% endif %}{{ p.note }}</div>{% endif %}
+{% if p.members %}<ul class="org-people">{% for m in p.members %}<li><span class="org-avatar" aria-hidden="true">{{ (m.name or '?')[:1] }}</span><span>{{ m.name }}{% if m.branch and not p.branch %} <small class="muted">· {{ m.branch }}</small>{% endif %}</span>
+{% if editing %}<form method="post" action="{{ url_for('org.edit') }}" class="org-x">{{ csrf() }}<input type="hidden" name="position_id" value="{{ p.id }}"><input type="hidden" name="member_id" value="{{ m.id }}"><button class="link-btn" name="action" value="remove_member" aria-label="Remove {{ m.name }} from {{ p.title }}">✕</button></form>{% endif %}</li>{% endfor %}</ul>
+{% elif not editing %}<div class="org-empty">Vacant</div>{% endif %}
+{% if editing %}<details class="org-edit"><summary>Edit</summary>
+<form method="post" action="{{ url_for('org.edit') }}" class="stack">{{ csrf() }}<input type="hidden" name="position_id" value="{{ p.id }}">
+<label>Add a person<select name="employee_id"><option value="">— Choose an employee —</option>{% for e in employees %}<option value="{{ e.id }}">{{ e.full_name }}{% if e.position %} · {{ e.position }}{% endif %}{% if e.branch %} · {{ e.branch }}{% endif %}{% if e.id not in placed %} (not on the chart yet){% endif %}</option>{% endfor %}</select></label>
+<label>or type a name <small class="muted">(e.g. the owner)</small><input name="name" maxlength="120"></label>
+<button class="btn btn-primary btn-sm" name="action" value="add_member">Add to {{ p.title }}</button></form>
+<hr><form method="post" action="{{ url_for('org.edit') }}" class="stack">{{ csrf() }}<input type="hidden" name="position_id" value="{{ p.id }}">
+<label>Position title<input name="title" value="{{ p.title }}" maxlength="80" required></label>
+<label>Reports to<select name="parent_id">{{ pos_options(p.parent_id, p.id) }}</select></label>
+<label>Branch<select name="branch_id">{{ branch_options(p.branch_id) }}</select></label>
+<label>Note <small class="muted">(optional)</small><input name="note" value="{{ p.note }}" maxlength="120"></label>
+<div class="row" style="gap:.35rem;flex-wrap:wrap"><button class="btn btn-secondary btn-sm" name="action" value="save">Save</button>
+<button class="btn btn-ghost btn-sm" name="action" value="left" aria-label="Move left">◀</button><button class="btn btn-ghost btn-sm" name="action" value="right" aria-label="Move right">▶</button>
+<button class="btn btn-ghost btn-sm" name="action" value="delete" data-confirm="Remove the position {{ p.title }} from the chart?">Remove</button></div></form>
+</details>{% endif %}
+</div>
+{% if p.children %}<ul>{% for c in p.children %}{{ node(c) }}{% endfor %}</ul>{% endif %}</li>{% endmacro %}
+{% block content %}
+<div class="page-head no-print"><div><h1>Org chart</h1><p>Who leads which team, and who is in each position.{% if can_manage %} HR keeps it up to date.{% endif %}</p></div>
+<div class="row" style="gap:.5rem">{% if can_manage %}{% if editing %}<a class="btn btn-primary btn-sm" href="{{ url_for('org.index', branch=branch_id or None) }}">Done editing</a>{% else %}<a class="btn btn-secondary btn-sm" href="{{ url_for('org.index', edit=1) }}">✏️ Edit chart</a>{% endif %}{% endif %}
+<button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">Print</button></div></div>
+{% if not editing %}<form class="toolbar no-print" method="get"><div class="field"><label for="org-b">Branch</label><select id="org-b" name="branch" onchange="this.form.submit()">{{ branch_options(branch_id) }}</select></div><noscript><button class="btn btn-secondary">Show</button></noscript></form>{% endif %}
+{% if not roots %}<div class="card"><p class="empty">The org chart is empty.</p>
+{% if can_manage %}<div class="row" style="gap:.5rem;justify-content:center"><form method="post" action="{{ url_for('org.edit') }}">{{ csrf() }}<button class="btn btn-primary" name="action" value="starter">Start with a suggested structure</button></form>
+{% if not editing %}<a class="btn btn-secondary" href="{{ url_for('org.index', edit=1) }}">Start from scratch</a>{% endif %}</div>{% endif %}</div>{% endif %}
+{% if roots %}<div class="org-wrap"><ul class="org-tree">{% for r in roots %}{{ node(r) }}{% endfor %}</ul></div>
+<p class="muted no-print"><small>{{ positions|length }} positions · {{ people }} names{% if editing %} · Each box: <strong>Edit</strong> to add people, rename, change who it reports to, or move it left/right.{% endif %}</small></p>{% endif %}
+{% if editing and roots %}<form method="post" action="{{ url_for('org.edit') }}" class="no-print mt-1">{{ csrf() }}<button class="btn btn-ghost btn-sm" name="action" value="starter" data-confirm="Add the suggested positions the chart doesn't have yet (e.g. CEO, COO, Operations Manager, Auditor, Marketing, Senior and Resident Dentists, Digital and Conventional Departments, Logistics, Engineering / Maintenance)?">+ Add missing suggested positions</button></form>{% endif %}
+{% if editing %}<div class="card mt-1 no-print"><h2 style="margin-top:0">Add a position</h2>
+<form method="post" action="{{ url_for('org.edit') }}" class="form-grid">{{ csrf() }}<input type="hidden" name="action" value="add">
+<div class="field"><label for="op-t">Position title</label><input id="op-t" name="title" maxlength="80" required placeholder="e.g. Branch Supervisor"></div>
+<div class="field"><label for="op-p">Reports to</label><select id="op-p" name="parent_id">{{ pos_options(None) }}</select></div>
+<div class="field"><label for="op-b">Branch</label><select id="op-b" name="branch_id">{{ branch_options(None) }}</select></div>
+<div class="field"><label for="op-n">Note (optional)</label><input id="op-n" name="note" maxlength="120"></div>
+<div style="grid-column:1/-1"><button class="btn btn-primary">Add position</button></div></form></div>{% endif %}
+{% endblock %}

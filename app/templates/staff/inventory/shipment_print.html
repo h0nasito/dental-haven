@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Shipment checklist · {{ s.supplier }} · {{ s.location }}{% endblock %}
+{% block body %}
+<main id="main" class="print-sheet chk" style="max-width:820px">
+<div class="no-print row between" style="margin-bottom:1rem"><a href="{{ url_for('shipments.shipment', sid=s.id) }}">← Back</a><button type="button" class="btn btn-primary btn-sm" onclick="window.print()">Print</button></div>
+<h2 class="mb-0">Dental Haven · Incoming shipment checklist</h2>
+<p><strong>{{ s.supplier or 'No supplier set' }}</strong> → {{ s.location }} · {{ month_label(s.for_month) }} supply order<br>
+<small>Courier: {{ s.courier or '________________' }} · Tracking no.: {{ s.tracking_no or '________________' }} · Expected: {{ s.expected_on|date if s.expected_on else '__________' }}</small></p>
+<p class="chk-how">Tick <strong>☐</strong> when the item is in the parcel, write the quantity received, and note anything missing or damaged.</p>
+<table><thead><tr><th class="c-box">Arrived</th><th>#</th><th>Item</th><th>Unit</th><th class="r">Qty ordered</th><th class="c-rcv">Qty received</th><th class="c-note">Remarks</th></tr></thead><tbody>
+{% for ln in lines %}<tr><td class="c-box"><span class="box">{% if ln.received_qty %}✓{% endif %}</span></td><td>{{ loop.index }}</td><td>{{ ln.name }}</td><td>{{ ln.unit }}</td><td class="r">{{ fmt_qty(ln.qty) }}</td>
+<td class="c-rcv">{% if ln.received_qty %}{{ fmt_qty(ln.received_qty) }}{% endif %}</td><td class="c-note"></td></tr>{% endfor %}</tbody></table>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:3rem;margin-top:3rem"><div style="border-top:1px solid #333;padding-top:.3rem">Received by (name &amp; signature)</div><div style="border-top:1px solid #333;padding-top:.3rem">Date &amp; time received</div></div>
+</main>
+<style>
+.chk table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.chk th, .chk td { border: 1px solid #bbb; padding: .35rem .45rem; vertical-align: top; text-align: left; }
+.chk thead th { background: #f1f5f9; font-size: .78rem; }
+.chk .r { text-align: right; }
+.chk .c-box { width: 3.4rem; text-align: center; }
+.chk .box { display: inline-block; width: 1.05rem; height: 1.05rem; border: 1.6px solid #333; border-radius: 3px; line-height: 1rem; font-weight: 700; }
+.chk .c-rcv { width: 6rem; }
+.chk .c-note { width: 11rem; }
+.chk-how { font-size: .85rem; color: #444; }
+</style>
+{% endblock %}

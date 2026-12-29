@@ -24,7 +24,7 @@
 <div class="field {{ 'error' if errors.unit }}"><label for="nu">Unit</label><input id="nu" name="unit" value="{{ v.unit }}" maxlength="30" placeholder="box, pack, piece…" required>{% if errors.unit %}<div class="field-error">{{ errors.unit }}</div>{% endif %}</div>
 <div class="field {{ 'error' if errors.category }}"><label for="nc">Category</label><select id="nc" name="category">{% for g, cats in groups.items() %}<optgroup label="{{ g }}">{% for c in cats %}<option value="{{ c }}" {% if c == v.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
 <div class="field {{ 'error' if errors.price }}"><label for="np">Unit price (₱) <span class="hint">Optional</span></label><input id="np" name="price" value="{{ v.price }}" inputmode="decimal">{% if errors.price %}<div class="field-error">{{ errors.price }}</div>{% endif %}</div>
-<div class="field"><label for="ns">Supplier <span class="hint">Optional</span></label><input id="ns" name="supplier" value="{{ v.supplier }}" maxlength="120"></div>
+<div class="field"><label for="ns">Supplier <span class="hint">Optional</span></label><input id="ns" name="supplier" value="{{ v.supplier }}" maxlength="120" list="item-suppliers"><datalist id="item-suppliers">{% for sp in supplier_list() %}<option value="{{ sp }}">{% endfor %}</datalist></div>
 </div>
 <div class="form-actions"><button class="btn">Add item</button></div></form>
 {% endblock %}

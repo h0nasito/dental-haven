@@ -1,0 +1,23 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Monthly supplies total · {{ label }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Monthly supplies total</h1><p>The amount of the supply orders for <strong>{{ label }}</strong> (approved, ordered or received), per branch and per supplier. Finance can record it under <strong>Expenses</strong> (category <em>Dental supplies</em>, or Office / Pantry & cleaning supplies) for each branch.</p></div>
+<a class="btn btn-secondary btn-sm" href="{{ url_for('inv_orders.cost', month=month, format='csv') }}">CSV</a></div>
+<div class="row" style="gap:.5rem;align-items:center;margin-bottom:1rem"><a class="btn btn-ghost btn-sm" href="{{ url_for('inv_orders.cost', month=prev_m) }}">◀</a>
+<form method="get" class="row" style="gap:.4rem"><input type="month" name="month" value="{{ month }}" aria-label="Order month"><button class="btn btn-secondary btn-sm">Go</button></form>
+<a class="btn btn-ghost btn-sm" href="{{ url_for('inv_orders.cost', month=next_m) }}">▶</a><strong style="font-size:1.1rem">{{ label }} orders</strong></div>
+<div class="grid grid-3" style="margin-bottom:1rem">
+<div class="stat"><div class="label">Total ordered</div><div class="value">{{ total.ordered|peso }}</div><div class="sub">{{ lines }} item line{{ 's' if lines != 1 }}</div></div>
+<div class="stat"><div class="label">Arrived so far</div><div class="value">{{ total.arrived|peso }}</div><div class="sub">received quantities × price</div></div>
+<div class="stat"><div class="label">Still to arrive</div><div class="value">{{ (total.ordered - total.arrived)|peso if total.ordered > total.arrived else '₱0.00' }}</div></div></div>
+{% if no_price %}<div class="notice">{{ no_price|length }} item{{ 's' if no_price|length != 1 }} without a price {{ 'is' if no_price|length == 1 else 'are' }} counted as ₱0: {% for r in no_price[:6] %}{{ r.name }} ({{ r.location }}){{ ', ' if not loop.last }}{% endfor %}{% if no_price|length > 6 %}…{% endif %}. Add the price on the order list.</div>{% endif %}
+<div class="grid grid-2">
+<div class="card"><h2 style="margin-top:0">Per branch <small class="muted">· for Expenses</small></h2><div class="table-wrap"><table><thead><tr><th>Branch</th><th class="num">Ordered</th><th class="num">Arrived</th></tr></thead><tbody>
+{% for b in by_branch %}<tr><td>{{ b.name }}<br><small class="muted">{{ b.lines }} item{{ 's' if b.lines != 1 }}</small></td><td class="num"><strong>{{ b.ordered|peso }}</strong></td><td class="num">{{ b.arrived|peso }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">No approved supply orders for {{ label }}.</td></tr>{% endfor %}</tbody>
+{% if by_branch %}<tfoot><tr><td>Total</td><td class="num">{{ total.ordered|peso }}</td><td class="num">{{ total.arrived|peso }}</td></tr></tfoot>{% endif %}</table></div></div>
+<div class="card"><h2 style="margin-top:0">Per supplier</h2><div class="table-wrap"><table><thead><tr><th>Supplier</th><th class="num">Ordered</th><th class="num">Arrived</th></tr></thead><tbody>
+{% for name, sp in by_supplier %}<tr><td>{{ name }}<br><small class="muted">{{ sp.lines }} item{{ 's' if sp.lines != 1 }}</small></td><td class="num"><strong>{{ sp.ordered|peso }}</strong></td><td class="num">{{ sp.arrived|peso }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">—</td></tr>{% endfor %}</tbody></table></div></div></div>
+<p class="hint">Amounts use the approved quantity (or the requested quantity before approval) × the unit price on the order list. Draft, submitted and cancelled lists aren't counted.</p>
+{% endblock %}

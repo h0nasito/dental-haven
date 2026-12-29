@@ -9,7 +9,7 @@
 <div class="field {{ 'error' if errors.unit }}"><label for="eu">Unit</label><input id="eu" name="unit" value="{{ v.unit }}" maxlength="30" required>{% if errors.unit %}<div class="field-error">{{ errors.unit }}</div>{% endif %}</div>
 <div class="field {{ 'error' if errors.category }}"><label for="ec">Category</label><select id="ec" name="category">{% for g, cats in groups.items() %}<optgroup label="{{ g }}">{% for c in cats %}<option value="{{ c }}" {% if c == v.category %}selected{% endif %}>{{ c }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
 <div class="field {{ 'error' if errors.price }}"><label for="ep">Unit price (₱)</label><input id="ep" name="price" value="{{ v.price }}" inputmode="decimal">{% if errors.price %}<div class="field-error">{{ errors.price }}</div>{% endif %}</div>
-<div class="field"><label for="es">Supplier</label><input id="es" name="supplier" value="{{ v.supplier }}" maxlength="120"></div>
+<div class="field"><label for="es">Supplier</label><input id="es" name="supplier" value="{{ v.supplier }}" maxlength="120" list="item-suppliers"><datalist id="item-suppliers">{% for sp in supplier_list() %}<option value="{{ sp }}">{% endfor %}</datalist></div>
 <div class="field" style="grid-column:1/-1"><label for="eo">Notes</label><textarea id="eo" name="notes" rows="3" maxlength="500">{{ v.notes }}</textarea></div>
 </div>
 <label class="check"><input type="checkbox" name="active" value="1" {% if v.active %}checked{% endif %}> In use <span class="hint">Untick to hide an item you no longer stock. Its history is kept.</span></label>

@@ -95,7 +95,14 @@ def _paras(text):
 def register_jinja(app):
     from . import lab_status
     from .views.about import KINDS as ABOUT_KINDS
-    app.jinja_env.globals.update(ABOUT_KINDS=ABOUT_KINDS, LAB_LATE=lab_status.LATE, LAB_HELP=lab_status.HELP, lab_badge=lab_status.badge,
+    def supplier_list():
+        from .db import get_db
+        try:
+            return [r["name"] for r in get_db().all("SELECT name FROM suppliers WHERE active = 1 ORDER BY sort_order, name")]
+        except Exception:
+            return []
+
+    app.jinja_env.globals.update(supplier_list=supplier_list, ABOUT_KINDS=ABOUT_KINDS, LAB_LATE=lab_status.LATE, LAB_HELP=lab_status.HELP, lab_badge=lab_status.badge,
         csrf_token=csrf_token, ROLES=ROLES, POSITIONS=POSITIONS, APPT_STATUSES=STATUSES, SOURCES=SOURCES, WEEKDAYS=WEEKDAYS,
     )
     app.jinja_env.filters.update(contact=_contact, phones=_phones, opts=_opts, peso=peso, nl2br=_nl2br, dt=_dt, time=_time, hm12=_hm12, eval_who=_eval_who, date=_date, label=_label, paras=_paras,

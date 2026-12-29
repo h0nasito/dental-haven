@@ -1216,3 +1216,54 @@ fieldset.field legend { font-weight: 600; margin-bottom: .2rem; }
 .dp-hint { font-size: .78rem; color: var(--muted, #64748b); margin-top: .2rem; }
 .dp-table td, .dp-table th { white-space: nowrap; }
 .text-ok { color: #15803d; }
+
+/* Org chart */
+.org-wrap { overflow-x: auto; padding: .5rem 0 1rem; }
+.org-tree, .org-tree ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; }
+.org-tree ul { padding-top: 22px; position: relative; }
+.org-tree li { position: relative; padding: 22px 6px 0; display: flex; flex-direction: column; align-items: center; }
+.org-tree > li { padding-top: 0; }
+.org-tree ul li::before, .org-tree ul li::after { content: ""; position: absolute; top: 0; width: 50%; height: 22px; border-top: 2px solid #cbd5e1; }
+.org-tree ul li::before { right: 50%; }
+.org-tree ul li::after { left: 50%; border-left: 2px solid #cbd5e1; }
+.org-tree ul li:only-child::before, .org-tree ul li:only-child::after { display: none; }
+.org-tree ul li:only-child { padding-top: 22px; }
+.org-tree ul li:only-child > .org-box::before { content: ""; position: absolute; top: -22px; left: 50%; height: 22px; border-left: 2px solid #cbd5e1; }
+.org-tree ul li:first-child::before, .org-tree ul li:last-child::after { border: 0 none; }
+.org-tree ul li:last-child::before { border-right: 2px solid #cbd5e1; border-radius: 0 6px 0 0; }
+.org-tree ul li:first-child::after { border-radius: 6px 0 0 0; }
+.org-tree ul ul::before { content: ""; position: absolute; top: 0; left: 50%; height: 22px; border-left: 2px solid #cbd5e1; }
+.org-box { position: relative; min-width: 160px; max-width: 220px; background: var(--surface, #fff); border: 1px solid var(--line, #e2e8f0);
+  border-top: 4px solid var(--navy, #102542); border-radius: 10px; padding: .55rem .7rem; box-shadow: 0 1px 3px rgba(15, 23, 42, .06); text-align: left; }
+.org-title { font-weight: 700; font-size: .92rem; }
+.org-sub { font-size: .75rem; color: var(--muted, #64748b); }
+.org-people { list-style: none; margin: .4rem 0 0; padding: 0; display: block !important; }
+.org-people li { display: flex !important; flex-direction: row !important; align-items: center; gap: .4rem; padding: .15rem 0 !important; font-size: .85rem; }
+.org-people li::before, .org-people li::after { display: none !important; }
+.org-avatar { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #e0e7ff; color: #3730a3; font-weight: 700; font-size: .75rem;
+  display: inline-flex; align-items: center; justify-content: center; }
+.org-empty { font-size: .8rem; color: var(--muted, #94a3b8); font-style: italic; margin-top: .3rem; }
+.org-x { margin-left: auto; }
+.org-edit { margin-top: .4rem; font-size: .85rem; }
+.org-edit > summary { cursor: pointer; color: var(--link, #1d4ed8); }
+.org-edit[open] { min-width: 230px; }
+@media print { .org-edit, .org-x { display: none !important; } .org-wrap { overflow: visible; } }
+.org-tree { width: max-content; min-width: 100%; }
+.org-tree .org-people { padding-top: 0 !important; }
+.org-tree .org-people::before { display: none !important; }
+.org-box { max-width: 250px; }
+.org-edit select, .org-edit input { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; font-size: .85rem; }
+.org-edit .btn-sm { padding: .25rem .5rem; }
+.org-box:has(.org-edit[open]) { width: 250px; }
+.org-tree li > ul:not(.org-people)::before { content: ""; position: absolute; top: 0; left: 50%; height: 22px; border-left: 2px solid #cbd5e1; }
+
+/* Budget allocation */
+.bud-bar { height: 8px; border-radius: 99px; background: #e2e8f0; overflow: hidden; margin: .25rem 0; }
+.bud-bar span { display: block; height: 100%; background: #16a34a; }
+.bud-bar.warn span { background: #d97706; }
+.bud-bar.over span { background: #dc2626; }
+
+/* Order list: totals by supplier */
+.sup-sum { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; }
+.sup-sum > div { display: flex; flex-direction: column; }
+.sup-sum span { font-size: .85rem; color: var(--muted, #64748b); }

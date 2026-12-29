@@ -21,8 +21,8 @@ ROLES = {  # access roles, in the order shown when creating an account
     "staff": "Staff",
 }
 # Employee positions (job titles). Only a super admin assigns access roles; HR can set positions.
-POSITIONS = ["Head Dentist", "Associate Dentist", "Dentist", "Head Staff", "Dental Staff Consultant", "Head Receptionist", "Receptionist",
-             "Laboratory Receptionist", "Dental Assistant", "Finance Officer", "Digital Content Associate", "Dental Technician (RPD)", "Dental Technician (FPD)", "Cashier", "Technician", "HR",
+POSITIONS = ["CEO", "COO", "Operations Manager", "Auditor", "Head Dentist", "Senior Dentist", "Resident Dentist", "Associate Dentist", "Dentist", "Head Staff", "Dental Staff Consultant", "Head Receptionist", "Receptionist",
+             "Laboratory Receptionist", "Dental Assistant", "Finance Officer", "Digital Content Associate", "Dental Technician (RPD)", "Dental Technician (FPD)", "Cashier", "Technician", "Digital Technician", "Conventional Technician", "Marketing", "Logistics", "Engineering / Maintenance", "HR",
              "Supervisor", "Staff"]
 POSITION_FOR_ROLE = {"receptionist": "Receptionist", "lab_receptionist": "Laboratory Receptionist", "cashier": "Cashier", "technician": "Technician", "staff": "Staff",
                      "dentist": "Dentist", "hr": "HR", "supervisor": "Supervisor"}
@@ -61,6 +61,8 @@ CATALOG: list[Perm] = [
     Perm("followups.view", "View Follow-ups", "Calendar"),
     Perm("calendar.events", "View Events/Schedules (dentist schedules)", "Calendar"),
     Perm("clinic_calendar.manage", "Add and edit clinic events (clinic calendar)", "Calendar"),
+    Perm("orgchart.view", "View the org chart", "Staff & payroll"),
+    Perm("orgchart.manage", "Edit the org chart: positions and who is in them (HR)", "Staff & payroll"),
     Perm("bookings.view", "View Online Bookings", "Calendar"),
     # Appointments (booking workflow)
     Perm("appointments.manage", "Book, confirm, reschedule and cancel appointments", "Appointments"),
@@ -193,14 +195,14 @@ _CLINICAL_WRITE = {"progress.add", "progress.actions", "plans.add", "plans.edit"
 ROLE_DEFAULTS: dict[str, set[str]] = {
     "dentist": {
         "consent.take",
-        "dashboard.view", "appointments.view", "appointments.complete", "calendar.birthdays", "calendar.events",
+        "dashboard.view", "orgchart.view", "appointments.view", "appointments.complete", "calendar.birthdays", "calendar.events",
         "followups.view", "followups.manage", "patients.view", "clinical.view", "clinical.edit", *_CLINICAL_WRITE,
         "documents.upload", "lab.view", "lab.all_branches", "lab.manage", "reportcards.generate", "reportcards.review",
         "quotes.view", "quotes.manage", "attendance.clock", "leave.request", "reimburse.request", "evaluations.answer", "xray.view",
     },
     "staff": {
         "consent.take",
-        "dashboard.view", "dashboard.balances", "appointments.view", "calendar.associates", "calendar.birthdays",
+        "dashboard.view", "orgchart.view", "dashboard.balances", "appointments.view", "calendar.associates", "calendar.birthdays",
         "calendar.events", "bookings.view", "appointments.manage", "appointments.complete", "bookings.manage",
         "patients.view", "patients.contact", "patients.manage", "documents.upload",
         "leads.view", "followups.view", "followups.manage", "reminders.view", "reminders.send",
@@ -210,36 +212,36 @@ ROLE_DEFAULTS: dict[str, set[str]] = {
         "xray.view", "xray.manage", "merch.view", "merch.sell",
     },
     "hr": {
-        "dashboard.view", "attendance.view", "attendance.manage", "attendance.clock", "overtime.approve", "compensation.manage", "commission.view", "leave.request", "leave.approve", "reimburse.request", "reimburse.approve", "announcements.manage",
+        "dashboard.view", "orgchart.view", "attendance.view", "attendance.manage", "orgchart.manage", "attendance.clock", "overtime.approve", "compensation.manage", "commission.view", "leave.request", "leave.approve", "reimburse.request", "reimburse.approve", "announcements.manage",
         "payroll.prepare", "reports.operations", "calendar.birthdays", "calendar.events",
     },
     "supervisor": {
         "consent.take",
-        "dashboard.view", "dashboard.balances", "appointments.view", "calendar.associates", "calendar.birthdays", "calendar.events",
+        "dashboard.view", "orgchart.view", "dashboard.balances", "appointments.view", "calendar.associates", "calendar.birthdays", "calendar.events",
         "bookings.view", "appointments.manage", "appointments.complete", "bookings.manage", "patients.view", "patients.contact",
         "patients.manage", "documents.upload", "leads.view", "leads.manage", "followups.view", "followups.manage", "reminders.view",
-        "reminders.send", "billing.view", "quotes.view", "lab.view", "lab.all_branches", "reports.operations", "attendance.view", "attendance.manage",
+        "reminders.send", "billing.view", "quotes.view", "lab.view", "lab.all_branches", "reports.operations", "attendance.view", "attendance.manage", "orgchart.manage",
         "attendance.clock", "overtime.approve", "inventory.view", "inventory.order", "inventory.order_approve", "deposits.view", "leave.request", "leave.approve", "reimburse.request", "reimburse.approve", "announcements.manage",
         "xray.view", "merch.view", "merch.stock",
     },
     # The laboratory's front desk: works from other clinics, branch cases sent to their lab, lab invoices and receipts.
     # Lab access comes from being assigned to the lab (user_labs); no clinic patients, bookings or billing.
     "lab_receptionist": {
-        "dashboard.view", "lab.works", "lab.billing", "calendar.birthdays", "calendar.events", "attendance.clock",
+        "dashboard.view", "orgchart.view", "lab.works", "lab.billing", "calendar.birthdays", "calendar.events", "attendance.clock",
         "leave.request", "reimburse.request", "inventory.view",
     },
     "technician": {
-        "dashboard.view", "lab.view", "attendance.clock", "leave.request", "reimburse.request", "inventory.view",
+        "dashboard.view", "orgchart.view", "lab.view", "attendance.clock", "leave.request", "reimburse.request", "inventory.view",
     },
     "cashier": {
-        "dashboard.view", "dashboard.balances", "appointments.view", "calendar.associates", "patients.view", "patients.contact",
+        "dashboard.view", "orgchart.view", "dashboard.balances", "appointments.view", "calendar.associates", "patients.view", "patients.contact",
         "billing.view", "billing.manage", "bills.edit", "payments.add", "credit.apply", "commission.record", "quotes.view", "collections.daily",
         "expenses.view", "expenses.add", "attendance.clock", "leave.request", "reimburse.request", "deposits.view", "deposits.manage",
         "xray.view", "xray.manage", "merch.view", "merch.sell",
     },
     "receptionist": {
         "consent.take",
-        "dashboard.view", "appointments.view", "calendar.associates", "calendar.birthdays", "calendar.events",
+        "dashboard.view", "orgchart.view", "appointments.view", "calendar.associates", "calendar.birthdays", "calendar.events",
         "bookings.view", "appointments.manage", "appointments.complete", "bookings.manage",
         "patients.view", "patients.contact", "patients.manage", "documents.upload",
         "leads.view", "leads.manage", "followups.view", "followups.manage", "reminders.view", "reminders.send",
