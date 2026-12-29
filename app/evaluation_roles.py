@@ -7,7 +7,21 @@ from __future__ import annotations
 
 # who answers: "dentists" (any account with "Answer staff evaluation forms"), "head_dentist" (an employee whose
 # position is Head Dentist) or "management" (accounts that manage evaluations, e.g. the owner/super admin)
-ANSWERED_BY = {"dentists": "Dentists", "head_dentist": "Head Dentist", "management": "Management (admin)"}
+ANSWERED_BY = {"dentists": "Dentists", "head_dentist": "Head Dentist", "head_staff": "Head Staff", "head_receptionist": "Head Receptionist",
+               "supervisor": "Supervisor", "hr": "HR", "finance": "Finance Officer", "management": "Management (admin)"}
+# The groups chosen by position (Employees → position); a login role of the same name counts too (supervisor, hr).
+RATER_POSITIONS = {"head_dentist": "head dentist", "head_staff": "head staff", "head_receptionist": "head receptionist",
+                   "supervisor": "supervisor", "hr": "hr", "finance": "finance officer"}
+
+
+def who_list(value) -> list[str]:
+    """'dentists,head_staff' -> ['dentists', 'head_staff'] (unknown names dropped; empty -> dentists)."""
+    out = [w.strip() for w in (value or "").split(",") if w.strip() in ANSWERED_BY]
+    return out or ["dentists"]
+
+
+def who_label(value) -> str:
+    return ", ".join(ANSWERED_BY[w] for w in who_list(value))
 
 ROLE_FORMS = [
     {

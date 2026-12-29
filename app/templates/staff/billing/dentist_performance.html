@@ -1,0 +1,44 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Dentist performance{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Dentist performance</h1><p>{{ start|date }} – {{ end|date }}, compared with {{ prev_start|date }} – {{ prev_end|date }}. A basis for performance evaluations: production, volume, growth and conversion.</p></div>
+{% if current_user.can('reports.export') %}<a class="btn btn-secondary btn-sm" href="{{ url_for('billing.dentist_performance', format='csv', period=preset, branch=branch or None, **{'from': start.isoformat(), 'to': end.isoformat()}) }}">CSV</a>{% endif %}</div>
+<form class="toolbar" method="get">
+<div class="field"><label for="dp-p">Period</label><select id="dp-p" name="period" data-dp-period>{% for k, l in [('this_month', 'This month'), ('last_month', 'Last month'), ('this_quarter', 'This quarter'), ('last_quarter', 'Last quarter'), ('this_year', 'This year'), ('custom', 'Custom dates')] %}<option value="{{ k }}" {{ 'selected' if preset == k }}>{{ l }}</option>{% endfor %}</select></div>
+<div class="field" data-dp-custom {% if preset != 'custom' %}hidden{% endif %}><label for="dp-f">From</label><input id="dp-f" type="date" name="from" value="{{ start.isoformat() }}"></div>
+<div class="field" data-dp-custom {% if preset != 'custom' %}hidden{% endif %}><label for="dp-t">To</label><input id="dp-t" type="date" name="to" value="{{ end.isoformat() }}"></div>
+{% if branches|length > 1 %}<div class="field"><label for="dp-b">Branch</label><select id="dp-b" name="branch"><option value="">{{ 'Selected branch' if current_user.active_branch_id else 'All my branches' }}</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>{% endif %}
+<button class="btn btn-secondary">Show</button></form>
+{% if not rows %}<div class="card"><p class="empty">No dentist activity in this period.</p></div>{% else %}
+{% for group in ['Production & volume', 'Growth & conversion', 'More'] %}
+<h2 class="dp-group">{{ group }}</h2>
+<div class="dp-awards">{% for a in awards if a.group == group %}<div class="dp-award {{ '' if a.winner else 'none' }}">
+<div class="dp-title">{{ a.title }}</div>
+{% if a.winner %}<div class="dp-winner">{{ a.winner }}</div><div class="dp-value">{% if a.kind == 'peso' %}{{ a.value|peso }}{% elif a.kind == 'pct' %}{{ ('+' if a.key == 'growth' and a.value > 0 else '') ~ a.value }}%{% else %}{{ a.value }}{% endif %}</div>
+{% else %}<div class="dp-winner muted">Not enough data</div>{% endif %}
+<div class="dp-hint">{{ a.hint }}</div></div>{% endfor %}</div>
+{% endfor %}
+<div class="card mt-1"><h2 style="margin-top:0">All dentists</h2>
+<div class="table-wrap"><table class="dp-table"><thead><tr><th>Dentist</th><th class="num">Production</th><th class="num">Net of lab</th><th class="num">vs. previous</th><th class="num">Visits</th><th class="num">Per visit</th><th class="num">Per day</th><th class="num">Procedures</th>
+<th class="num">Case acceptance</th><th class="num">New patients converted</th><th class="num">Return rate</th><th class="num">No-show rate</th><th>Top procedure</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><strong>{{ r.name }}</strong><br><small class="muted">{{ r.patients }} patient{{ 's' if r.patients != 1 }} · {{ r.days }} day{{ 's' if r.days != 1 }}</small></td>
+<td class="num"><strong>{{ r.production|peso }}</strong></td><td class="num">{{ r.net|peso }}</td>
+<td class="num">{% if r.growth is not none %}<span class="{{ 'text-ok' if r.growth >= 0 else 'text-warn' }}">{{ '+' if r.growth > 0 }}{{ r.growth }}%</span><br><small class="muted">{{ r.prev_production|peso }}</small>{% elif r.production %}<small class="muted">new</small>{% else %}—{% endif %}</td>
+<td class="num">{{ r.visits }}</td><td class="num">{{ r.per_visit|peso }}</td><td class="num">{{ r.per_day|peso }}</td><td class="num">{{ r.procedures }}</td>
+<td class="num">{% if r.acceptance is not none %}{{ r.acceptance }}%<br><small class="muted">{{ r.accepted }} of {{ r.presented }}{% if r.accepted_value %} · {{ r.accepted_value|peso }}{% endif %}</small>{% else %}—{% endif %}</td>
+<td class="num">{{ r.converted }}{% if r.new_patients %}<br><small class="muted">of {{ r.new_patients }} new ({{ r.conversion }}%)</small>{% endif %}</td>
+<td class="num">{% if r.return_rate is not none %}{{ r.return_rate }}%<br><small class="muted">{{ r.returning }} returning</small>{% else %}—{% endif %}</td>
+<td class="num">{% if r.no_show_rate is not none %}{{ r.no_show_rate }}%<br><small class="muted">{{ r.no_shows }} missed</small>{% else %}—{% endif %}</td>
+<td>{% if r.top %}{{ r.top[0] }} <small class="muted">× {{ r.top[1] }}</small>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><td>Total · {{ rows|length }} dentist{{ 's' if rows|length != 1 }}</td><td class="num">{{ total|peso }}</td><td colspan="2"></td><td class="num">{{ total_visits }}</td><td colspan="8"></td></tr></tfoot></table></div></div>
+<details class="card mt-1"><summary><strong>How each number is counted</strong></summary><ul class="muted">
+<li><strong>Production</strong>: bill lines with the dentist and a “done” date in the period (after line discounts; voided bills not counted). <strong>Net</strong> takes off the lab fees on those lines.</li>
+<li><strong>Visit</strong>: a patient-day where the dentist did a billed procedure or had a completed appointment. <strong>Per visit</strong> = production ÷ visits; <strong>per day</strong> = production ÷ days with visits.</li>
+<li><strong>Most improved</strong>: production growth vs. the previous period of the same length (only dentists who had production then).</li>
+<li><strong>Case acceptance</strong>: treatment plans (made in the period, not drafts) and quotations (given in the period); accepted = accepted, in progress or completed plans, and accepted or billed quotations.</li>
+<li><strong>New patients converted</strong>: first-time patients (first visit ever, any dentist) seen by this dentist in the period who had a billed treatment by them (not only a consultation or X-ray).</li>
+<li><strong>Return rate</strong>: patients seen in the period who had seen this dentist before ÷ all patients they saw.</li>
+<li><strong>No-show rate</strong>: the dentist's appointments marked no-show ÷ (completed + no-show).</li>
+<li>Rate awards need a minimum (e.g. 5 visits) so one or two patients don't decide them. The numbers are only as complete as the bills and appointments: lines without a dentist or done date aren't counted.</li></ul></details>
+{% endif %}
+{% endblock %}

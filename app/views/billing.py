@@ -1542,6 +1542,57 @@ def hmo_rows(conn, ids, start, end, hmo="") -> list[dict]:
     return out
 
 
+@bp.route("/reports/dentists")
+@require("reports.sales")
+def dentist_performance():
+    """Dentist performance: production, volume, growth and conversion per dentist, with the period's leaders."""
+    import calendar
+    from datetime import date as _date
+    from ..dentist_performance import awards, compute, previous_period
+    conn = get_db()
+    t = today()
+    preset = request.args.get("period") or ("custom" if request.args.get("from") else "this_month")
+    if preset == "last_month":
+        e = t.replace(day=1) - timedelta(days=1)
+        start, end = e.replace(day=1), e
+    elif preset == "this_quarter":
+        q = (t.month - 1) // 3 * 3 + 1
+        start, end = _date(t.year, q, 1), t
+    elif preset == "last_quarter":
+        q = (t.month - 1) // 3 * 3 + 1
+        e = _date(t.year, q, 1) - timedelta(days=1)
+        start, end = _date(e.year, (e.month - 1) // 3 * 3 + 1, 1), e
+    elif preset == "this_year":
+        start, end = _date(t.year, 1, 1), t
+    elif preset == "custom":
+        start, end = date_range_args(30)
+    else:
+        preset, start, end = "this_month", t.replace(day=1), t
+    ids = _report_branches(conn)
+    rows = compute(conn, start, end, ids)
+    ps, pe = previous_period(start, end)
+    if request.args.get("format") == "csv":
+        if not g.user.can("reports.export"):
+            abort(403)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Dentist", "Production", "Net of lab fees", "Previous period", "Growth %", "Visits", "Patients", "Days", "Per visit", "Per day",
+                    "Procedures", "Plans/quotes presented", "Accepted", "Acceptance %", "Accepted value", "New patients", "Converted",
+                    "Conversion %", "Returning patients", "Return rate %", "No-shows", "No-show rate %", "Cancelled", "Top procedure"])
+        for r in rows:
+            w.writerow([r["name"], r["production"] / 100, r["net"] / 100, r["prev_production"] / 100, r["growth"] if r["growth"] is not None else "",
+                        r["visits"], r["patients"], r["days"], r["per_visit"] / 100, r["per_day"] / 100, r["procedures"], r["presented"], r["accepted"],
+                        r["acceptance"] if r["acceptance"] is not None else "", r["accepted_value"] / 100, r["new_patients"], r["converted"],
+                        r["conversion"] if r["conversion"] is not None else "", r["returning"], r["return_rate"] if r["return_rate"] is not None else "",
+                        r["no_shows"], r["no_show_rate"] if r["no_show_rate"] is not None else "", r["cancelled"], (r["top"] or ("", 0))[0]])
+        audit.record("report_exported", "report", None, f"Dentist performance {start} to {end}")
+        return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="dentist-performance-{start}-to-{end}.csv"', "Cache-Control": "no-store"})
+    return render_template("staff/billing/dentist_performance.html", rows=rows, awards=awards(rows), start=start, end=end, prev_start=ps,
+                           prev_end=pe, preset=preset, branches=branches_for_user(g.user), branch=to_int(request.args.get("branch")),
+                           total=sum(r["production"] for r in rows), total_visits=sum(r["visits"] for r in rows))
+
+
 @bp.route("/reports/hmo")
 @require("reports.sales")
 def hmo_report():

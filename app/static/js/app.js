@@ -2151,3 +2151,12 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     fill();
   });
 })();
+
+/* Dentist performance: show the date boxes only for "Custom dates" */
+(function () {
+  var sel = document.querySelector('[data-dp-period]');
+  if (!sel) return;
+  sel.addEventListener('change', function () {
+    document.querySelectorAll('[data-dp-custom]').forEach(function (el) { el.hidden = sel.value !== 'custom'; });
+  });
+})();

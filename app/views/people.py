@@ -535,7 +535,23 @@ def employee(emp_id):
                 upd["birth_date"] = bd.isoformat() if bd and bd < today() else None
             if g.user.can("compensation.manage"):
                 upd["fixed_pay"] = 1 if request.form.get("fixed_pay") else 0
+            new_name = " ".join((clean(request.form.get("full_name"), 120) or "").split())
+            if "full_name" in request.form and not new_name:
+                flash("Enter the employee's full name.", "error")
+                return redirect(url_for("people.employee", emp_id=emp_id))
+            renamed = bool(new_name) and new_name != e["full_name"]
+            if renamed:
+                twin = conn.one("SELECT id FROM employees WHERE id != ? AND active = 1 AND LOWER(full_name) = LOWER(?)", (emp_id, new_name))
+                if twin:
+                    flash(f"Another active employee is already named {new_name}. Use a different name, or merge the two records.", "error")
+                    return redirect(url_for("people.employee", emp_id=emp_id))
+                upd["full_name"] = new_name
             conn.update("employees", emp_id, upd)
+            if renamed:
+                audit.record("employee_renamed", "employee", emp_id, f"Employee renamed: {e['full_name']} → {new_name}")
+                if e["user_id"] and request.form.get("rename_account") == "1":
+                    conn.execute("UPDATE users SET name = ? WHERE id = ?", (new_name, e["user_id"]))
+                    audit.record("user_renamed", "user", e["user_id"], f"Login account renamed to {new_name} (with the employee record)")
             if upd["ot_eligible"] != e["ot_eligible"] or (ws, we) != (e["work_start"], e["work_end"]):
                 # Recount lates and overtime on this employee's records from the last 31 days.
                 from ..attendance_rules import refresh_record

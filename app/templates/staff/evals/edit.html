@@ -11,8 +11,9 @@
 <fieldset class="field"><legend>Who is evaluated with this form</legend><div class="row">
 {% for pos in positions if pos != 'Dentist' %}<label class="check"><input type="checkbox" name="target" value="{{ pos }}" {% if pos in v.targets %}checked{% endif %}> {{ pos }}</label>{% endfor %}</div>
 <span class="hint">Only staff with these positions (Employees → position) appear when a dentist answers. Leave all unticked for everyone.</span></fieldset>
-<div class="field"><label for="ef-w">Who answers this form</label><select id="ef-w" name="answered_by">{% for k, l in answered_by.items() %}<option value="{{ k }}" {% if v.answered_by == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-<span class="hint">Dentists = accounts with “Answer staff evaluation forms”. Head Dentist = the employee whose position is Head Dentist. Management can answer every form.</span></div>
+<fieldset class="field"><legend>Who can evaluate <span class="hint">tick one or more</span></legend>
+<div class="tick-grid">{% for k, l in answered_by.items() %}<label class="check"><input type="checkbox" name="answered_by" value="{{ k }}" {% if k in v.answered_by %}checked{% endif %}> <span>{{ l }}</span></label>{% endfor %}</div>
+<span class="hint">Dentists = accounts with “Answer staff evaluation forms”. The others go by the employee's position (Supervisor and HR also by login role). Management can always answer every form. No one evaluates themself.</span></fieldset>
 <div class="field"><label for="ef-q">Questions</label><textarea id="ef-q" name="questions" rows="22" class="mono">{{ v.questions }}</textarea>
 <span class="hint">One question per line, answered Yes / No. Start a line with <code>##</code> to make a section heading, e.g. <code>## A. Personality</code>.</span></div>
 <label class="check"><input type="checkbox" name="allow_na" value="1" {% if v.allow_na %}checked{% endif %}> Allow “N/A” for questions that don't apply that day (not counted in the score)</label>

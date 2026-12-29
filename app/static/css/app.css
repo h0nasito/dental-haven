@@ -1199,3 +1199,20 @@ td .cashier-note { margin-bottom: .3em; }
 .whos-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #16a34a; vertical-align: middle; }
 .whos-dot.out { background: #94a3b8; }
 .whos-leave { margin-top: .5rem; padding-top: .4rem; border-top: 1px dashed var(--line, #e2e8f0); }
+
+/* Evaluation form: who can evaluate */
+.tick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .35rem 1rem; margin: .35rem 0; }
+fieldset.field { border: 0; padding: 0; margin: 0 0 1rem; }
+fieldset.field legend { font-weight: 600; margin-bottom: .2rem; }
+
+/* Dentist performance report */
+.dp-group { margin: 1.25rem 0 .5rem; font-size: 1.05rem; }
+.dp-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem; }
+.dp-award { border: 1px solid var(--line, #e2e8f0); border-radius: 12px; padding: .8rem 1rem; background: var(--surface, #fff); }
+.dp-award.none { opacity: .65; }
+.dp-title { font-size: .85rem; color: var(--muted, #64748b); font-weight: 600; }
+.dp-winner { font-size: 1.05rem; font-weight: 700; margin-top: .25rem; }
+.dp-value { font-size: 1.35rem; font-weight: 700; color: var(--navy, #102542); }
+.dp-hint { font-size: .78rem; color: var(--muted, #64748b); margin-top: .2rem; }
+.dp-table td, .dp-table th { white-space: nowrap; }
+.text-ok { color: #15803d; }

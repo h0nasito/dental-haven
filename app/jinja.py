@@ -38,6 +38,11 @@ def _time(value):
     return _dt(value, "%I:%M %p").lstrip("0") if value else "—"
 
 
+def _eval_who(value):
+    from .evaluation_roles import who_label
+    return who_label(value)
+
+
 def _hm12(value):
     """'08:05' -> '8:05 AM' (a time without a date, e.g. a time record's time in)."""
     try:
@@ -93,5 +98,5 @@ def register_jinja(app):
     app.jinja_env.globals.update(ABOUT_KINDS=ABOUT_KINDS, LAB_LATE=lab_status.LATE, LAB_HELP=lab_status.HELP, lab_badge=lab_status.badge,
         csrf_token=csrf_token, ROLES=ROLES, POSITIONS=POSITIONS, APPT_STATUSES=STATUSES, SOURCES=SOURCES, WEEKDAYS=WEEKDAYS,
     )
-    app.jinja_env.filters.update(contact=_contact, phones=_phones, opts=_opts, peso=peso, nl2br=_nl2br, dt=_dt, time=_time, hm12=_hm12, date=_date, label=_label, paras=_paras,
+    app.jinja_env.filters.update(contact=_contact, phones=_phones, opts=_opts, peso=peso, nl2br=_nl2br, dt=_dt, time=_time, hm12=_hm12, eval_who=_eval_who, date=_date, label=_label, paras=_paras,
                                lab_status=lab_status.label)

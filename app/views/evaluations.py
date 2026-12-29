@@ -17,7 +17,7 @@ from .. import audit
 from ..auth import login_required, require
 from ..db import get_db
 from ..evaluation_content import matches_target, parse_questions, to_text
-from ..evaluation_roles import ANSWERED_BY
+from ..evaluation_roles import ANSWERED_BY, RATER_POSITIONS, who_label, who_list
 from ..permissions import POSITIONS
 from ..util import clean, now_str, parse_date, to_int, today
 from .common import branches_for_user
@@ -65,14 +65,34 @@ def is_head_dentist(conn, user) -> bool:
 
 
 def can_answer_form(conn, user, f) -> bool:
-    """Management can answer any form. Otherwise: 'dentists' forms need "Answer staff evaluation forms";
-    'head_dentist' forms need that permission and the Head Dentist position; 'management' forms are admin-only."""
+    """Management can answer any form. Otherwise the form's ticked groups: Dentists = accounts with "Answer staff
+    evaluation forms"; Head Dentist, Head Staff, Head Receptionist, Supervisor, HR, Finance Officer = the employee's
+    position (or, for Supervisor and HR, the login role)."""
     if user.can("evaluations.manage"):
         return True
-    who = f.get("answered_by") or "dentists"
-    if not user.can("evaluations.answer") or who == "management":
+    who = who_list(f.get("answered_by"))
+    if "dentists" in who and user.can("evaluations.answer"):
+        return True
+    wanted = {RATER_POSITIONS[w] for w in who if w in RATER_POSITIONS}
+    if not wanted:
         return False
-    return who == "dentists" or (who == "head_dentist" and is_head_dentist(conn, user))
+    pos = conn.scalar("SELECT lower(position) FROM employees WHERE user_id = ? AND active = 1", (user.id,)) or ""
+    return " ".join(pos.split()) in wanted or (user.role or "").lower() in wanted
+
+
+def raters(conn, f) -> list[int]:
+    """Accounts that can answer this form (for the "form is open" notice); management isn't notified."""
+    who = who_list(f.get("answered_by"))
+    users = set()
+    if "dentists" in who:
+        roles = {r["role"] for r in conn.all("SELECT role FROM role_permissions WHERE permission = 'evaluations.answer'")}
+        users |= {u["id"] for u in conn.all("SELECT id, role, access_role FROM users WHERE active = 1") if (u["access_role"] or u["role"]) in roles}
+    wanted = {RATER_POSITIONS[w] for w in who if w in RATER_POSITIONS}
+    if wanted:
+        users |= {r["user_id"] for r in conn.all("SELECT user_id, position FROM employees WHERE active = 1 AND user_id IS NOT NULL")
+                  if " ".join((r["position"] or "").lower().split()) in wanted}
+        users |= {u["id"] for u in conn.all("SELECT id, role FROM users WHERE active = 1") if (u["role"] or "").lower() in wanted}
+    return sorted(users)
 
 
 def score(yes: int, no: int):
@@ -112,7 +132,7 @@ def answer(slug):
     conn = get_db()
     f = _form(slug=slug)
     if not can_answer_form(conn, g.user, f):
-        return render_template("staff/evals/blocked.html", f=f, reason="access", who=ANSWERED_BY.get(f["answered_by"], "")), 403
+        return render_template("staff/evals/blocked.html", f=f, reason="access", who=who_label(f["answered_by"])), 403
     if f["status"] != "open":
         return render_template("staff/evals/blocked.html", f=f, reason="closed")
     employees = _staff_for(conn, f, g.user.id, g.user)
@@ -164,23 +184,25 @@ def edit(form_id=None):
     has_answers = bool(form_id and conn.one("SELECT id FROM evaluation_responses WHERE form_id = ? LIMIT 1", (form_id,)))
     v = {"title": f["title"] if f else "", "description": f["description"] if f else "", "questions": to_text(f["items"]) if f else "",
          "allow_na": f["allow_na"] if f else 1, "targets": [t.strip() for t in (f["target_positions"] if f else "").split(",") if t.strip()],
-         "answered_by": f["answered_by"] if f else "dentists"}
+         "answered_by": who_list(f["answered_by"]) if f else ["dentists"]}
     errors = []
     if request.method == "POST":
         v = {"title": clean(request.form.get("title"), 150), "description": clean(request.form.get("description"), 1000),
              "questions": request.form.get("questions") or "", "allow_na": 1 if request.form.get("allow_na") else 0,
              "targets": [t for t in request.form.getlist("target") if t in POSITIONS],
-             "answered_by": request.form.get("answered_by") if request.form.get("answered_by") in ANSWERED_BY else "dentists"}
+             "answered_by": [w for w in request.form.getlist("answered_by") if w in ANSWERED_BY]}
         items = parse_questions(v["questions"])
         if not v["title"]:
             errors.append("Enter the form title.")
+        if not v["answered_by"]:
+            errors.append("Tick at least one group under “Who can evaluate”.")
         if not any("q" in i for i in items):
             errors.append("Add at least one question.")
         if len(items) > 300:
             errors.append("That's too many lines (300 at most).")
         if not errors:
             row = {"title": v["title"], "description": v["description"], "questions_json": json.dumps(items), "allow_na": v["allow_na"],
-                   "target_positions": ", ".join(v["targets"]), "answered_by": v["answered_by"], "updated_at": now_str()}
+                   "target_positions": ", ".join(v["targets"]), "answered_by": ",".join(v["answered_by"]), "updated_at": now_str()}
             if f:
                 conn.update("evaluation_forms", f["id"], row)
                 fid = f["id"]
@@ -204,14 +226,7 @@ def status(form_id):
     if action == "open":
         conn.execute("UPDATE evaluation_forms SET status = 'open', opened_at = ?, updated_at = ? WHERE id = ?", (now_str(), now_str(), form_id))
         from ..notices import notify
-        roles = {r["role"] for r in conn.all("SELECT role FROM role_permissions WHERE permission = 'evaluations.answer'")}
-        users = []
-        if f["answered_by"] in ("dentists", "head_dentist"):
-            users = [u["id"] for u in conn.all("SELECT id, role, access_role FROM users WHERE active = 1")
-                     if (u["access_role"] or u["role"]) in roles]
-        if f["answered_by"] == "head_dentist":
-            heads = {r["user_id"] for r in conn.all("SELECT user_id FROM employees WHERE active = 1 AND lower(position) = 'head dentist'")}
-            users = [u for u in users if u in heads]
+        users = raters(conn, f)
         notify(conn, users, "evaluation_open", f"Evaluation form open: {f['title']}", "Tap to answer.",
                url_for("evals.answer", slug=f["slug"]), exclude=g.user.id)
         flash(f"“{f['title']}” is open. Staff with access can answer it through the link, and they got a notification.", "success")
@@ -270,7 +285,7 @@ def results(form_id):
     for p in people.values():
         p["score"] = score(p["yes"], p["no"])
     link = url_for("evals.answer", slug=f["slug"], _external=True)
-    f["who"] = ANSWERED_BY.get(f["answered_by"], "")
+    f["who"] = who_label(f["answered_by"])
     return render_template("staff/evals/results.html", f=f, rows=rows, per_q=per_q, people=sorted(people.values(), key=lambda p: p["name"]),
                            link=link, employees=_staff_for(conn, f), args=request.args)
 

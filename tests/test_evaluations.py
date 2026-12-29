@@ -92,7 +92,7 @@ class TestEvaluations(Base):
     def test_admin_creates_and_edits_form(self):
         admin = self.login("admin")
         admin.post("/staff/evaluations/new", data={"title": "Cashier Checklist", "questions": "## Opening\nNaka-uniform ba?\nNaka-on ba ang computer?",
-                                                  "allow_na": "1", "target": ["Cashier", "Nonsense"]})
+                                                  "allow_na": "1", "target": ["Cashier", "Nonsense"], "answered_by": ["dentists"]})
         f = self.q("SELECT * FROM evaluation_forms WHERE title = 'Cashier Checklist'")
         self.assertEqual(f["status"], "closed")
         self.assertIn("Naka-on ba ang computer?", f["questions_json"])

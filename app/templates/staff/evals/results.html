@@ -4,11 +4,11 @@
 {% block content %}
 <div class="page-head"><div><a href="{{ url_for('evals.index') }}">← Staff evaluations</a><h1>{{ f.title }}</h1>
 <p>{{ f.questions|length }} questions{% if f.target_positions %} · for {{ f.target_positions }}{% endif %} · answered by {{ f.who }} · {% if f.status == 'open' %}<span class="badge badge-green">Open</span>{% else %}<span class="badge">Closed</span>{% endif %}</p></div>
-<div class="row"><a class="btn btn-secondary" href="{{ url_for('evals.edit', form_id=f.id) }}">Edit questions</a></div></div>
+<div class="row"><a class="btn btn-secondary" href="{{ url_for('evals.edit', form_id=f.id) }}">Edit form (questions &amp; who can evaluate)</a></div></div>
 
 <div class="card eval-link"><h2>Form link</h2>
 <div class="row"><input id="ev-link" value="{{ link }}" readonly aria-label="Form link" style="flex:1"><button type="button" class="btn btn-secondary" data-copy="ev-link">Copy link</button></div>
-<p class="hint">Send this link to your staff. They sign in first, and only accounts whose access role has <strong>Answer staff evaluation forms</strong> (dentists by default; Administration → Role access) can answer, and only while the form is open. Each answer is for one person.</p>
+<p class="hint">Send this link to your staff. They sign in first, and only the groups ticked under “Who can evaluate” ({{ f.who }}) can answer, and only while the form is open. Each answer is for one person.</p>
 <div class="row">
 <form method="post" action="{{ url_for('evals.status', form_id=f.id) }}">{{ csrf() }}
 {% if f.status == 'open' %}<button class="btn btn-danger" name="action" value="close">Close form</button>{% else %}<button class="btn" name="action" value="open">Open form</button>{% endif %}</form>
