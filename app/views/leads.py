@@ -11,7 +11,7 @@ from ..db import get_db
 from ..messaging import (ALLOWED_PLACEHOLDERS, CHANNELS, appointment_values, channel_allowed, get_provider, render,
                          schedule_appointment_reminders)
 from ..permissions import branch_filter, can_see_patient, patient_scope
-from ..util import clean, fmt_dt, now, now_str, parse_date, parse_dt, to_int, today
+from ..util import clean, fmt_dt, now, now_str, parse_date, parse_dt, peso, to_int, today
 from .common import date_range_args, branches_for_user, followup_scope, paginate, services
 
 bp = Blueprint("leads", __name__, url_prefix="/staff")
@@ -269,6 +269,7 @@ def lead_detail(lead_id):
 def followups():
     conn = get_db()
     auto_close_booked(conn)
+    auto_close_paid(conn)
     fq, fp = followup_scope(g.user)
     view = request.args.get("view", "due")
     where, args = [fq], list(fp)
@@ -454,7 +455,13 @@ def followup_detail(fu_id):
             if result == "booked" and not booked_after(conn, f):
                 flash("No appointment is booked for this patient yet. Book the visit first (Book appointment), then mark this done.", "error")
                 return redirect(url_for("leads.followup_detail", fu_id=fu_id))
-            if result in ("callback", "unreachable") and not request.form.get("next_days"):
+            if result in BALANCE_RESULTS and f["kind"] != "balance":
+                flash("Choose one of the results listed.", "error")
+                return redirect(url_for("leads.followup_detail", fu_id=fu_id))
+            if result == "paid" and f["invoice_id"] and invoice_balance(conn, f["invoice_id"]) > 0:
+                flash("The bill still has a balance of " + peso(invoice_balance(conn, f["invoice_id"])) + ". Record the payment on the bill first.", "error")
+                return redirect(url_for("leads.followup_detail", fu_id=fu_id))
+            if result in ("callback", "unreachable", "promised") and not request.form.get("next_days"):
                 flash("Set when to try again (Schedule another in … days), so the patient isn't forgotten.", "error")
                 return redirect(url_for("leads.followup_detail", fu_id=fu_id))
             conn.execute("UPDATE follow_ups SET status='done', outcome=?, result=?, completed_at=?, completed_by=? WHERE id=?",
@@ -465,7 +472,8 @@ def followup_detail(fu_id):
                 days = to_int(request.form.get("next_days"), 0)
                 if 0 < days <= 730:
                     nid = conn.insert("follow_ups", {"branch_id": f["branch_id"], "patient_id": f["patient_id"], "lead_id": f["lead_id"],
-                                                     "kind": f["kind"], "title": f["title"], "due_at": fmt_dt((now() + timedelta(days=days)).replace(hour=10, minute=0)),
+                                                     "kind": f["kind"], "title": f["title"], "invoice_id": f["invoice_id"],
+                                                     "due_at": fmt_dt((now() + timedelta(days=days)).replace(hour=10, minute=0)),
                                                      "status": "open", "assignee_id": f["assignee_id"], "created_at": now_str(), "created_by": g.user.id})
                     audit.record("followup_created", "follow_up", nid, "Next follow-up scheduled", branch_id=f["branch_id"])
             flash("Follow-up completed.", "success")
@@ -493,8 +501,10 @@ def followup_detail(fu_id):
                            now_s=now_str(), booking=booked_after(conn, f), results=FU_RESULTS)
 
 
-FU_RESULTS = {"booked": "Booked a visit", "callback": "Will call back / call again", "not_interested": "Not interested",
+FU_RESULTS = {"booked": "Booked a visit", "paid": "Paid the balance", "promised": "Promised to pay on a date",
+              "callback": "Will call back / call again", "not_interested": "Not interested",
               "unreachable": "Can't be reached", "other": "Other"}
+BALANCE_RESULTS = ("paid", "promised")           # only for "Outstanding balance" follow-ups
 
 
 # A booked visit is what these follow-ups are for: once the patient has one, the follow-up is done.
@@ -539,6 +549,120 @@ def auto_close_booked(conn, patient_id=None) -> int:
         audit.record("followup_auto_closed", "follow_up", r["id"], f"Follow-up closed: visit booked for {when}", branch_id=r["branch_id"])
         n += 1
     return n
+
+
+def invoice_balance(conn, invoice_id: int) -> int:
+    from ..billing import paid_amount
+    inv = conn.one("SELECT total_cents, status FROM invoices WHERE id = ?", (invoice_id,))
+    return 0 if not inv or inv["status"] != "issued" else max(0, inv["total_cents"] - paid_amount(conn, invoice_id))
+
+
+def auto_close_paid(conn) -> int:
+    """Close open "Outstanding balance" follow-ups whose bill is now fully paid (or voided)."""
+    n = 0
+    for r in conn.all("SELECT id, branch_id, invoice_id FROM follow_ups WHERE status = 'open' AND kind = 'balance' AND invoice_id IS NOT NULL"):
+        if invoice_balance(conn, r["invoice_id"]) <= 0:
+            conn.execute("UPDATE follow_ups SET status = 'done', result = 'paid', outcome = 'Closed automatically: the bill is paid', "
+                         "completed_at = ? WHERE id = ? AND status = 'open'", (now_str(), r["id"]))
+            audit.record("followup_auto_closed", "follow_up", r["id"], "Follow-up closed: the bill is paid", branch_id=r["branch_id"])
+            n += 1
+    return n
+
+
+UNPAID_AGES = (0, 30, 60, 90, 180, 365)
+
+
+def unpaid_balances(conn, user, branch=None):
+    """Issued bills with a balance, in the user's branches, each under its treatment (the service of the bill's biggest
+    line, e.g. Orthodontics & TMJ), with its procedures, last payment and open payment follow-up."""
+    ids = [b["id"] for b in conn.all("SELECT id FROM branches")] if user.is_super_admin else list(user.branch_ids or [])
+    if branch:
+        ids = [i for i in ids if i == branch]
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    rows = [dict(r) for r in conn.all(
+        "SELECT i.id, i.number, i.issued_at, i.total_cents, i.branch_id, b.name AS branch, p.id AS patient_id, p.first_name, p.last_name, p.alert_flag, "
+        "(SELECT COALESCE(SUM(CASE WHEN kind='payment' THEN amount_cents ELSE -amount_cents END),0) FROM payments WHERE invoice_id=i.id AND status='valid') AS paid, "
+        "(SELECT MAX(received_at) FROM payments WHERE invoice_id = i.id AND status = 'valid' AND kind = 'payment') AS last_paid "
+        f"FROM invoices i JOIN branches b ON b.id = i.branch_id JOIN patients p ON p.id = i.patient_id "
+        f"WHERE i.status = 'issued' AND p.deleted_at IS NULL AND i.branch_id IN ({marks}) ORDER BY i.issued_at", ids)]
+    rows = [r for r in rows if r["total_cents"] - r["paid"] > 0]
+    if not rows:
+        return []
+    inv_marks = ",".join("?" * len(rows))
+    items: dict = {}
+    for it in conn.all(f"SELECT ii.invoice_id, ii.description, ii.amount_cents, s.name AS cat, s.sort_order FROM invoice_items ii "
+                       f"LEFT JOIN services s ON s.id = ii.service_id WHERE ii.invoice_id IN ({inv_marks}) ORDER BY ii.amount_cents DESC",
+                       [r["id"] for r in rows]):
+        items.setdefault(it["invoice_id"], []).append(it)
+    fus = {}
+    for f in conn.all(f"SELECT id, invoice_id, patient_id, due_at FROM follow_ups WHERE status = 'open' AND kind = 'balance' "
+                      f"AND (invoice_id IN ({inv_marks}) OR (invoice_id IS NULL AND patient_id IN ({inv_marks}))) ORDER BY due_at",
+                      [r["id"] for r in rows] + [r["patient_id"] for r in rows]):
+        fus.setdefault(("i", f["invoice_id"]) if f["invoice_id"] else ("p", f["patient_id"]), f)
+    for r in rows:
+        its = items.get(r["id"], [])
+        top = next((i for i in its if i["cat"]), None)
+        r["category"] = top["cat"] if top else "Other / not categorized"
+        r["cat_order"] = top["sort_order"] if top and top["sort_order"] is not None else 9999
+        seen, procs = set(), []
+        for i in its:
+            d = (i["description"] or "").split("\n", 1)[0].strip()
+            if d and d not in seen:
+                seen.add(d)
+                procs.append(d)
+        r["procedures"] = procs
+        r["balance"] = r["total_cents"] - r["paid"]
+        r["age_days"] = (today() - (parse_date((r["issued_at"] or "")[:10]) or today())).days
+        r["followup"] = fus.get(("i", r["id"])) or fus.get(("p", r["patient_id"]))
+    return rows
+
+
+@bp.route("/followups/unpaid", methods=["GET", "POST"])
+@require("billing.view")
+def unpaid_list():
+    conn = get_db()
+    auto_close_paid(conn)
+    branch = to_int(request.values.get("branch"))
+    age = to_int(request.values.get("age"), 0)
+    age = age if age in UNPAID_AGES else 0
+    show = request.values.get("show", "todo")
+    cat = clean(request.values.get("cat"), 120)
+    rows = unpaid_balances(conn, g.user, branch)
+    cats = sorted({(r["cat_order"], r["category"]) for r in rows})
+    rows = [r for r in rows if r["age_days"] >= age and (not cat or r["category"] == cat)]
+    if request.method == "POST":
+        if not g.user.can("followups.manage"):
+            abort(403)
+        ids = {to_int(x) for x in request.form.getlist("ids")} - {None}
+        assignee = to_int(request.form.get("assignee_id"))
+        due = fmt_dt(now().replace(hour=10, minute=0, second=0, microsecond=0))
+        made = 0
+        with conn.transaction():
+            for r in rows:
+                if r["id"] not in ids or r["followup"]:
+                    continue
+                fid = conn.insert("follow_ups", {"branch_id": r["branch_id"], "patient_id": r["patient_id"], "kind": "balance",
+                                                 "invoice_id": r["id"], "title": f"Balance {peso(r['balance'])}: {r['number'] or 'bill'}",
+                                                 "due_at": due, "status": "open", "assignee_id": assignee,
+                                                 "notes": "For: " + ", ".join(r["procedures"][:5]) if r["procedures"] else "",
+                                                 "created_at": now_str(), "created_by": g.user.id})
+                audit.record("followup_created", "follow_up", fid, "Payment follow-up from the unpaid balances list", branch_id=r["branch_id"])
+                made += 1
+        flash(f"{made} payment follow-up{'s' if made != 1 else ''} created. They are in Follow-ups under Due & overdue and close "
+              "by themselves when the bill is paid." if made else "Tick at least one bill without a follow-up.", "success" if made else "error")
+        return redirect(url_for("leads.unpaid_list", branch=branch or None, age=age or None, cat=cat or None, show=show))
+    if show == "todo":
+        rows = [r for r in rows if not r["followup"]]
+    groups: dict = {}
+    for r in sorted(rows, key=lambda x: (x["cat_order"], x["category"], -x["balance"])):
+        g_ = groups.setdefault(r["category"], {"name": r["category"], "rows": [], "total": 0})
+        g_["rows"].append(r)
+        g_["total"] += r["balance"]
+    return render_template("staff/leads/unpaid.html", groups=list(groups.values()), total=sum(r["balance"] for r in rows), count=len(rows),
+                           cats=[c for _, c in cats], cat=cat, age=age, ages=UNPAID_AGES, show=show, branch=branch,
+                           branch_opts=branches_for_user(g.user), staff=_staff_options(), now_s=now_str())
 
 
 RECALL_MONTHS = (3, 6, 9, 12, 18, 24, 36)

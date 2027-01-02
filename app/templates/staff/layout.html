@@ -76,6 +76,7 @@
       {% call section('Billing') %}
         {% if current_user.can('quotes.view') %}{{ nav('quotes.index', 'Quotations', 'quotes.') }}{% endif %}
         {% if current_user.can('billing.view') %}{{ nav('billing.invoices', 'Bills & invoices', 'billing.invoice', nav_counts.to_bill) }}{% endif %}
+        {% if current_user.can('billing.view') %}{{ nav('leads.unpaid_list', 'Unpaid balances', 'leads.unpaid_list') }}{% endif %}
         {% if current_user.can('deposits.view') or current_user.can('deposits.manage') %}<a class="nav {% if ep.startswith('deposits.') and request.args.get('fund') != 'xray' %}active{% endif %}" href="{{ url_for('deposits.index') }}"><span>Bank deposits</span></a>{% endif %}
       {% endcall %}
       {% call section('Expenses') %}

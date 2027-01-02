@@ -1,0 +1,32 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import empty %}
+{% block page_title %}Unpaid balances{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Unpaid balances</h1><p>{{ count }} bill{{ 's' if count != 1 }} · {{ total|peso }} unpaid{% if show == 'todo' %} · without a payment follow-up yet{% endif %}. Grouped by treatment.</p></div></div>
+{% if current_user.can('followups.view') %}<div class="tabs"><a href="{{ url_for('leads.followups', view='due') }}">Due &amp; overdue</a><a href="{{ url_for('leads.followups', view='upcoming') }}">Upcoming</a><a href="{{ url_for('leads.followups', view='done') }}">Completed</a><a href="{{ url_for('leads.recall_due_list') }}">Due for recall</a><a class="active" href="{{ url_for('leads.unpaid_list') }}">Unpaid balances</a><a href="{{ url_for('leads.followup_results') }}">Results: booked or not</a></div>{% endif %}
+<form class="toolbar" method="get">
+<div class="field"><label for="ub-c">Treatment</label><select id="ub-c" name="cat"><option value="">All treatments</option>{% for c in cats %}<option value="{{ c }}" {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}</select></div>
+<div class="field"><label for="ub-a">Bill older than</label><select id="ub-a" name="age">{% for a in ages %}<option value="{{ a }}" {{ 'selected' if a == age }}>{{ 'Any age' if not a else a ~ ' days' }}</option>{% endfor %}</select></div>
+{% if branch_opts|length > 1 %}<div class="field"><label for="ub-b">Branch</label><select id="ub-b" name="branch"><option value="">All</option>{% for b in branch_opts %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="field"><label for="ub-s">Show</label><select id="ub-s" name="show"><option value="todo" {{ 'selected' if show == 'todo' }}>No payment follow-up yet</option><option value="all" {{ 'selected' if show == 'all' }}>All unpaid bills</option></select></div>
+<button class="btn btn-secondary">Show</button></form>
+{% set can_make = current_user.can('followups.manage') and groups %}
+{% if can_make %}<form method="post" data-bulk>{{ csrf() }}<input type="hidden" name="show" value="{{ show }}">{% if branch %}<input type="hidden" name="branch" value="{{ branch }}">{% endif %}{% if age %}<input type="hidden" name="age" value="{{ age }}">{% endif %}{% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
+<div class="toolbar"><div class="field"><label for="ub-as">Assign to</label><select id="ub-as" name="assignee_id"><option value="">Unassigned</option>{% for u in staff %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select></div>
+<button class="btn" data-confirm="Create a payment follow-up (due today) for each ticked bill?">Create payment follow-ups for ticked</button> <span class="muted" data-check-count></span></div>{% endif %}
+{% if groups|length > 1 %}<nav class="row mb-1" aria-label="Jump to treatment" style="gap:.5rem;flex-wrap:wrap">{% for grp in groups %}<a class="badge" href="#ub-g{{ loop.index }}">{{ grp.name }} · {{ grp.rows|length }} · {{ grp.total|peso }}</a>{% endfor %}</nav>{% endif %}
+{% for grp in groups %}
+<div class="card" id="ub-g{{ loop.index }}"><div class="card-head"><h2>{{ grp.name }}</h2><small class="muted">{{ grp.rows|length }} bill{{ 's' if grp.rows|length != 1 }} · <strong>{{ grp.total|peso }}</strong> unpaid</small></div><div class="table-wrap"><table>
+<thead><tr>{% if can_make %}<th><input type="checkbox" aria-label="Tick all in {{ grp.name }}" data-check-group></th>{% endif %}<th>Patient</th><th>Bill</th><th>Procedures</th><th>Branch</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th><th>Last payment</th><th>Follow-up</th></tr></thead><tbody>
+{% for r in grp.rows %}<tr>{% if can_make %}<td>{% if not r.followup %}<input type="checkbox" name="ids" value="{{ r.id }}" data-check aria-label="Tick bill {{ r.number }}">{% endif %}</td>{% endif %}
+<td><a href="{{ url_for('patients.detail', patient_id=r.patient_id) }}"><strong>{{ r.last_name }}, {{ r.first_name }}</strong></a>{% if r.alert_flag %} ⚠{% endif %}</td>
+<td style="white-space:nowrap"><a href="{{ url_for('billing.invoice', invoice_id=r.id) }}">{{ r.number or 'Bill' }}</a><br><small class="muted">{{ r.issued_at|date }} · {{ r.age_days }} day{{ 's' if r.age_days != 1 }}</small></td>
+<td><small>{{ r.procedures|join(', ') or '—' }}</small></td><td>{{ r.branch }}</td>
+<td class="num">{{ r.total_cents|peso }}</td><td class="num">{{ r.paid|peso }}</td><td class="num"><strong class="{{ 'text-warn' if r.age_days >= 60 }}">{{ r.balance|peso }}</strong></td>
+<td>{% if r.last_paid %}{{ r.last_paid|date }}{% else %}<small class="muted">No payment yet</small>{% endif %}</td>
+<td>{% if r.followup %}<a href="{{ url_for('leads.followup_detail', fu_id=r.followup.id) }}">Due {{ r.followup.due_at|date }}</a>{% if r.followup.due_at < now_s %} <span class="badge badge-red">Overdue</span>{% endif %}{% else %}<small class="muted">None</small>{% endif %}</td></tr>
+{% endfor %}</tbody></table></div></div>
+{% else %}<div class="card"><table><tbody><tr><td>{{ empty('Nothing here', ' No unpaid bills in this view.') }}</td></tr></tbody></table></div>{% endfor %}
+{% if can_make %}</form>{% endif %}
+<p class="hint">A bill goes under the treatment of its biggest line (a bill for braces and a cleaning is under Orthodontics). Creating follow-ups sends nothing to the patient: it adds an "Outstanding balance" task for each ticked bill, which closes by itself once the bill is fully paid. When you call, record the result: "Paid the balance" or "Promised to pay on a date" (then set when to check again).</p>
+{% endblock %}
