@@ -103,6 +103,7 @@
       {% endcall %}
       {% call section('Time & attendance') %}
         {% if current_user.can('attendance.view') %}{{ nav('people.attendance', 'Attendance (DTR)', 'people.attendance') }}{% endif %}
+        {% if current_user.is_super_admin or current_user.can('attendance.summary') %}{{ nav('people.absences', 'Absences & leave', 'people.absences') }}{% endif %}
         {% if current_user.can('attendance.manage') %}{{ nav('timeclock.log', 'Time clock log', 'timeclock.log') }}{{ nav('people.holidays', 'Holidays', 'people.holidays') }}{{ nav('timeclock.setup', 'Time clock setup', 'timeclock.setup') }}{% endif %}
       {% endcall %}
       {% call section('People & pay') %}

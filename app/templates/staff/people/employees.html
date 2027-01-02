@@ -8,6 +8,7 @@
 <form class="toolbar" method="get" role="search">
 <div class="field"><label for="eq">Search employees</label><input id="eq" type="search" name="q" value="{{ q }}" placeholder="Name, position, branch or email" autofocus></div>
 <button class="btn btn-secondary">Search</button>{% if q %}<a class="btn btn-ghost" href="{{ url_for('people.employees') }}">Clear</a>{% endif %}
+{% if att_link %}<a class="btn btn-ghost" href="{{ url_for('people.absences') }}">Absences &amp; leave →</a>{% endif %}
 <span class="muted" style="align-self:center">{{ rows|length }} employee{{ 's' if rows|length != 1 }}{% if q %} found{% endif %}</span></form>
 {% if can_remove %}<form method="post" id="emp-bulk" data-confirm="Delete the ticked employees? Only records with no attendance, pay or other records are deleted.">{{ csrf() }}<input type="hidden" name="action" value="delete_selected"><input type="hidden" name="q" value="{{ q }}"></form>{% endif %}
 <div class="card"><div class="table-wrap"><table>

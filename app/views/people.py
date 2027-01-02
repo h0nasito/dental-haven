@@ -85,7 +85,51 @@ def employees():
             r["comp"] = current_compensation(conn, r["id"], today().isoformat())
     from ..workplace import labs_for
     return render_template("staff/people/employees.html", can_remove=_can_remove_employees(), rows=rows, branches=branches_for_user(g.user), labs=labs_for(conn, g.user),
-                           q=q, no_login=no_login)
+                           q=q, no_login=no_login, att_link=g.user.is_super_admin or g.user.can("attendance.summary"))
+
+
+@bp.route("/absences")
+@login_required
+def absences():
+    """Absences & leave per employee for a period: HR and the super admin only."""
+    if not (g.user.is_super_admin or g.user.can("attendance.summary")):
+        abort(403)
+    from ..attendance_summary import period, summary
+    conn = get_db()
+    pkey, pstart, pend, plabel = period(request.args.get("period"), request.args.get("from"), request.args.get("to"))
+    scope, params = _employee_scope()
+    bid = to_int(request.args.get("branch"))
+    where, args = [scope, "e.active = 1"], list(params)
+    if bid:
+        where.append("e.primary_branch_id = ?")
+        args.append(bid)
+    emps = conn.all(f"SELECT e.id, e.full_name, e.position, COALESCE(b.name, lab.name || ' (laboratory)') AS branch FROM employees e "
+                    f"LEFT JOIN branches b ON b.id = e.primary_branch_id LEFT JOIN laboratories lab ON lab.id = e.lab_id "
+                    f"WHERE {' AND '.join(where)} ORDER BY e.full_name", args)
+    data = summary(conn, [e["id"] for e in emps], pstart, pend)
+    rows = [{**dict(e), **data[e["id"]]} for e in emps]
+    sort = request.args.get("sort") or "absent"
+    key = {"absent": lambda r: (-(r["absent"] or 0), r["full_name"]), "leave": lambda r: (-r["leave_days"], r["full_name"]),
+           "late": lambda r: (-r["lates"], r["full_name"]), "name": lambda r: r["full_name"]}.get(sort)
+    rows.sort(key=key or (lambda r: r["full_name"]))
+    if request.args.get("format") == "csv":
+        import csv
+        import io
+        from flask import Response
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Employee", "Position", "Branch", "Days present", "Absences", "Absence dates", "Leave days", "Leave by type", "Times late", "Minutes late", "Late dates (minutes)"])
+        for r in rows:
+            w.writerow([r["full_name"], r["position"], r["branch"] or "", r["present"], "" if r["absent"] is None else r["absent"],
+                        " ".join(r["absent_dates"]), r["leave_days"], "; ".join(f"{k}: {v:g}" for k, v in r["leave_by_type"].items()), r["lates"],
+                        r["late_minutes"], " ".join(f"{d} ({m})" for d, m in r["late_dates"])])
+        audit.record("report_exported", "report", None, f"Absences & leave {pstart} to {pend}")
+        return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="absences-leave-{pstart}-to-{pend}.csv"', "Cache-Control": "no-store"})
+    totals = {"absent": sum(r["absent"] or 0 for r in rows), "leave": sum(r["leave_days"] for r in rows), "lates": sum(r["lates"] for r in rows), "late_minutes": sum(r["late_minutes"] for r in rows),
+              "with_absence": sum(1 for r in rows if r["absent"])}
+    return render_template("staff/people/absences.html", rows=rows, pkey=pkey, pstart=pstart, pend=pend, plabel=plabel, totals=totals,
+                           branches=branches_for_user(g.user), bid=bid, sort=sort)
 
 
 EMPLOYMENT_TYPES = {"regular": "regular", "probationary": "probationary", "probation": "probationary", "associate": "associate",

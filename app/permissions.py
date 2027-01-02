@@ -61,6 +61,7 @@ CATALOG: list[Perm] = [
     Perm("followups.view", "View Follow-ups", "Calendar"),
     Perm("calendar.events", "View Events/Schedules (dentist schedules)", "Calendar"),
     Perm("clinic_calendar.manage", "Add and edit clinic events (clinic calendar)", "Calendar"),
+    Perm("attendance.summary", "See each employee's absences and leave taken (Employees list)", "Staff & payroll"),
     Perm("orgchart.view", "View the org chart", "Staff & payroll"),
     Perm("orgchart.manage", "Edit the org chart: positions and who is in them (HR)", "Staff & payroll"),
     Perm("bookings.view", "View Online Bookings", "Calendar"),
@@ -211,7 +212,7 @@ ROLE_DEFAULTS: dict[str, set[str]] = {
         "quotes.view", "quotes.manage", "inventory.view", "inventory.order", "attendance.clock", "leave.request", "reimburse.request",
         "xray.view", "xray.manage", "merch.view", "merch.sell",
     },
-    "hr": {
+    "hr": {"attendance.summary", 
         "dashboard.view", "orgchart.view", "attendance.view", "attendance.manage", "orgchart.manage", "attendance.clock", "overtime.approve", "compensation.manage", "commission.view", "leave.request", "leave.approve", "reimburse.request", "reimburse.approve", "announcements.manage",
         "payroll.prepare", "reports.operations", "calendar.birthdays", "calendar.events",
     },

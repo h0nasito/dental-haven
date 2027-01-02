@@ -1267,3 +1267,11 @@ fieldset.field legend { font-weight: 600; margin-bottom: .2rem; }
 .sup-sum { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; }
 .sup-sum > div { display: flex; flex-direction: column; }
 .sup-sum span { font-size: .85rem; color: var(--muted, #64748b); }
+
+/* Absences & leave */
+.ab-dates > summary { cursor: pointer; list-style: none; }
+.ab-dates > summary::-webkit-details-marker { display: none; }
+.ab-dates > summary::after { content: " ▾"; font-size: .7em; color: var(--muted, #64748b); }
+.ab-dates[open] small { display: block; max-width: 260px; margin-left: auto; text-align: right; white-space: normal; }
+
+.ab-dates .ab-list { display:block; white-space:nowrap; line-height:1.55; }

@@ -2160,3 +2160,10 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
     document.querySelectorAll('[data-dp-custom]').forEach(function (el) { el.hidden = sel.value !== 'custom'; });
   });
 })();
+
+/* Absences & leave: show the date boxes only for "Custom dates" */
+(function () {
+  var sel = document.querySelector('[data-ab-period]');
+  if (!sel) return;
+  sel.addEventListener('change', function () { document.querySelectorAll('[data-ab-custom]').forEach(function (el) { el.hidden = sel.value !== 'custom'; }); });
+})();

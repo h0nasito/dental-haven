@@ -92,6 +92,12 @@ def _paras(text):
     return [p.strip() for p in re.split(r"\r?\n\s*\r?\n", text or "") if p.strip()]
 
 
+def _late_total(m):
+    m = int(m or 0)
+    h, mm = divmod(m, 60)
+    return f"{h} h {mm} min" if h else f"{mm} min"
+
+
 def register_jinja(app):
     from . import lab_status
     from .views.about import KINDS as ABOUT_KINDS
@@ -105,5 +111,5 @@ def register_jinja(app):
     app.jinja_env.globals.update(supplier_list=supplier_list, ABOUT_KINDS=ABOUT_KINDS, LAB_LATE=lab_status.LATE, LAB_HELP=lab_status.HELP, lab_badge=lab_status.badge,
         csrf_token=csrf_token, ROLES=ROLES, POSITIONS=POSITIONS, APPT_STATUSES=STATUSES, SOURCES=SOURCES, WEEKDAYS=WEEKDAYS,
     )
-    app.jinja_env.filters.update(contact=_contact, phones=_phones, opts=_opts, peso=peso, nl2br=_nl2br, dt=_dt, time=_time, hm12=_hm12, eval_who=_eval_who, date=_date, label=_label, paras=_paras,
+    app.jinja_env.filters.update(contact=_contact, phones=_phones, opts=_opts, peso=peso, nl2br=_nl2br, dt=_dt, time=_time, hm12=_hm12, late_total=_late_total, eval_who=_eval_who, date=_date, label=_label, paras=_paras,
                                lab_status=lab_status.label)

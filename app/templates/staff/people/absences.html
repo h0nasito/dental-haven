@@ -1,0 +1,26 @@
+{% extends "staff/layout.html" %}
+{% block page_title %}Absences & leave{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Absences &amp; leave</h1><p>{{ plabel }}: absences, approved leave and lates per employee. Only HR and the super admin see this page.</p></div>
+<a class="btn btn-secondary btn-sm" href="{{ url_for('people.absences', period=pkey, branch=bid or None, sort=sort, format='csv', **({'from': pstart.isoformat(), 'to': pend.isoformat()} if pkey == 'custom' else {})) }}">CSV</a></div>
+<form class="toolbar" method="get">
+<div class="field"><label for="ap">Period</label><select id="ap" name="period" data-ab-period>{% for k, l in [('this_month', 'This month'), ('last_month', 'Last month'), ('this_year', 'This year'), ('last_year', 'Last year'), ('custom', 'Custom dates')] %}<option value="{{ k }}" {{ 'selected' if pkey == k }}>{{ l }}</option>{% endfor %}</select></div>
+<div class="field" data-ab-custom {% if pkey != 'custom' %}hidden{% endif %}><label for="af">From</label><input id="af" type="date" name="from" value="{{ pstart.isoformat() }}"></div>
+<div class="field" data-ab-custom {% if pkey != 'custom' %}hidden{% endif %}><label for="at">To</label><input id="at" type="date" name="to" value="{{ pend.isoformat() }}"></div>
+{% if branches|length > 1 %}<div class="field"><label for="ab">Branch</label><select id="ab" name="branch"><option value="">All</option>{% for b in branches %}<option value="{{ b.id }}" {{ 'selected' if bid == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>{% endif %}
+<div class="field"><label for="as">Sort by</label><select id="as" name="sort">{% for k, l in [('absent', 'Most absences'), ('leave', 'Most leave'), ('late', 'Most lates'), ('name', 'Name')] %}<option value="{{ k }}" {{ 'selected' if sort == k }}>{{ l }}</option>{% endfor %}</select></div>
+<button class="btn btn-secondary">Show</button></form>
+<div class="grid grid-4" style="margin-bottom:1rem">
+<div class="stat"><div class="label">Absences</div><div class="value {{ 'text-warn' if totals.absent }}">{{ totals.absent }}</div><div class="sub">{{ totals.with_absence }} employee{{ 's' if totals.with_absence != 1 }} with absences</div></div>
+<div class="stat"><div class="label">Leave taken</div><div class="value">{{ '%g' % totals.leave }}</div><div class="sub">approved leave days</div></div>
+<div class="stat"><div class="label">Lates</div><div class="value">{{ totals.lates }}</div><div class="sub">days timed in late · {{ totals.late_minutes|late_total }} in all</div></div>
+<div class="stat"><div class="label">Employees</div><div class="value">{{ rows|length }}</div></div></div>
+<div class="card"><div class="table-wrap"><table><thead><tr><th>Employee</th><th>Branch</th><th class="num">Days present</th><th class="num">Absences</th><th class="num">Leave taken</th><th class="num">Lates</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="{{ url_for('people.employee', emp_id=r.id) }}"><strong>{{ r.full_name }}</strong></a><br><small class="muted">{{ r.position }}</small></td><td>{{ r.branch or '—' }}</td>
+<td class="num">{{ r.present }}</td>
+<td class="num">{% if r.absent is none %}<small class="muted" title="{{ 'Dentists work by schedule' if r.dentist else 'No time records in this period yet (counting starts from the first time record)' }}">—</small>{% elif r.absent %}<details class="ab-dates"><summary><strong class="{{ 'text-warn' if r.absent >= 3 }}">{{ r.absent }}</strong></summary><small>{% for d in r.absent_dates %}{{ d|date }}{{ '' if loop.last else ', ' }}{% endfor %}</small></details>{% else %}0{% endif %}</td>
+<td class="num">{% if r.leave_days %}<details class="ab-dates"><summary>{{ '%g' % r.leave_days }} day{{ 's' if r.leave_days != 1 }}</summary><small>{% for t, n in r.leave_by_type.items() %}{{ t }}: {{ '%g' % n }}{{ '' if loop.last else '; ' }}{% endfor %}</small></details>{% else %}0{% endif %}</td>
+<td class="num">{% if r.lates %}<details class="ab-dates"><summary><strong class="{{ 'text-warn' if r.lates >= 5 }}">{{ r.lates }}</strong> <small class="muted">({{ r.late_minutes|late_total }})</small></summary><small class="ab-list">{% for d, m in r.late_dates %}{{ d|date }} · {{ m }} min{% if not loop.last %}<br>{% endif %}{% endfor %}</small></details>{% else %}0{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No active employees.</td></tr>{% endfor %}</tbody></table></div>
+<p class="hint"><strong>Absence</strong> = a Monday–Saturday workday (not a holiday, up to today) with no time record and no approved leave, counted from the employee's first time record (the same rule as payroll); dentists work by schedule, so theirs isn't counted. <strong>Leave taken</strong> = approved leave days (half day = 0.5, Sundays not counted). <strong>Lates</strong> = days timed in after the start time (the same minutes the DTR and payroll use), with the total time late in brackets. Click a number to see the dates, the minutes late or the kinds of leave.</p></div>
+{% endblock %}
