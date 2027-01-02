@@ -1275,3 +1275,9 @@ fieldset.field legend { font-weight: 600; margin-bottom: .2rem; }
 .ab-dates[open] small { display: block; max-width: 260px; margin-left: auto; text-align: right; white-space: normal; }
 
 .ab-dates .ab-list { display:block; white-space:nowrap; line-height:1.55; }
+
+.pn-recalls { display:flex; flex-direction:column; gap:.5rem; align-items:flex-start; }
+.pn-recall-row { display:grid; grid-template-columns: 11rem minmax(14rem, 28rem) max-content; gap:.6rem; align-items:end; }
+.pn-recall-row [data-pn-recall-del] { width:auto; margin-bottom:.35rem; }
+.pn-recall-row .field { margin:0; }
+@media (max-width: 640px) { .pn-recall-row { grid-template-columns: 1fr auto; } .pn-recall-row .field:first-child { grid-column: 1 / -1; } }

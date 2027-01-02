@@ -52,3 +52,24 @@ class TestAttendanceSummary(Base):
             self.assertEqual(self.login(hr["email"].split("@")[0]).get("/staff/absences").status_code, 200)
         for who in ("reception.malolos", "staff.malolos", "dentist.malolos"):
             self.assertEqual(self.login(who).get("/staff/absences").status_code, 403)
+
+    def test_clinic_closed_days_and_today_are_not_absences(self):
+        from app.attendance_summary import summary
+        from app.util import now_str, today
+        mal, gui = self.branch("malolos"), self.branch("guiguinto")
+        e = self.conn.insert("employees", {"full_name": "Closure Demo", "position": "Receptionist", "primary_branch_id": mal, "active": 1,
+                                           "created_at": now_str()})
+        self.conn.insert("time_records", {"employee_id": e, "branch_id": mal, "work_date": "2026-03-09", "time_in": "08:00", "time_out": "17:00",
+                                          "status": "ok", "created_at": now_str()})
+        for day, br in (("2026-03-10", None), ("2026-03-11", mal), ("2026-03-12", gui)):     # all branches, own branch, another branch
+            self.conn.insert("clinic_events", {"title": "Clinic closed (test)", "kind": "closure", "starts_on": day, "ends_on": day,
+                                               "branch_id": br, "created_at": now_str()})
+        s = summary(self.conn, [e], date(2026, 3, 9), date(2026, 3, 14))[e]
+        self.assertEqual(s["absent_dates"], ["2026-03-12", "2026-03-13", "2026-03-14"])
+        # today isn't over: no time record yet today is not an absence
+        t = self.conn.insert("employees", {"full_name": "Today Demo", "position": "Receptionist", "primary_branch_id": mal, "active": 1,
+                                           "created_at": now_str()})
+        y = today() - timedelta(days=1)
+        self.conn.insert("time_records", {"employee_id": t, "branch_id": mal, "work_date": y.isoformat(), "time_in": "08:00", "time_out": "17:00",
+                                          "status": "ok", "created_at": now_str()})
+        self.assertEqual(summary(self.conn, [t], y, today())[t]["absent"], 0)

@@ -133,7 +133,7 @@
 <td>{% if gr.lines %}<ul class="pn-lines">{% for ln in gr.lines %}<li><span>{{ ln.text }}{% if ln.tooth %} <span class="muted">(#{{ ln.tooth }})</span>{% endif %}{% if ln.xray %} {% if current_user.can('xray.view') %}<a class="badge badge-blue" href="{{ url_for('xray.detail', xray_id=ln.xray.id) }}">X-ray {{ ln.xray.number }}</a>{% else %}<span class="badge badge-blue">X-ray</span>{% endif %}{% if ln.xray.status == 'void' %} <span class="badge badge-red">Voided</span>{% endif %}{% endif %}</span>{% if ln.price is not none and current_user.can('billing.view') %}<span class="pn-price">{{ ln.price|peso }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% for t in gr.visit_notes_text or [] %}<p class="pre pn-note">{{ t }}</p>{% endfor %}
 {% for n in gr.notes %}<p class="pre pn-note">{% if n.amended %}<span class="badge badge-blue">Amendment</span> {% endif %}{{ n.body }}{% if n.visit_date %}<br><small class="muted">Note added {{ n.created_at|date }} by {{ n.author }}</small>{% endif %}</p>{% endfor %}
-{% for vn in gr.visits or [] %}{% if vn.recall_date %}<small class="pn-recall">Recall {{ vn.recall_date|date }}{% if vn.recall_reason %} · {{ vn.recall_reason }}{% endif %}</small><br>{% endif %}{% if vn.signature_name %}<a href="{{ url_for('patients.visit_note_signature', patient_id=p.id, vid=vn.id) }}" target="_blank" rel="noopener"><small>✓ Signed by patient</small></a><br>{% endif %}{% endfor %}
+{% for vn in gr.visits or [] %}{% for rc in vn.recalls %}<small class="pn-recall">Recall {{ rc.date|date }}{% if rc.reason %} · {{ rc.reason }}{% endif %}</small><br>{% endfor %}{% if vn.signature_name %}<a href="{{ url_for('patients.visit_note_signature', patient_id=p.id, vid=vn.id) }}" target="_blank" rel="noopener"><small>✓ Signed by patient</small></a><br>{% endif %}{% endfor %}
 {% if gr.branch %}<small class="muted">{{ gr.branch }}</small>{% endif %}</td>
 <td>{% if gr.attachments %}<a href="?tab=documents">{{ gr.attachments }} file{{ 's' if gr.attachments != 1 }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
 <td><details class="kebab"><summary aria-label="Actions">⋯</summary><div class="kebab-menu">
@@ -200,11 +200,15 @@
 <div class="pay-box pn-top">
 <div class="field"><label for="pn-vd">Visit date</label><input id="pn-vd" type="date" name="visit_date" value="{{ draft.visit_date if draft else today_iso }}" max="{{ today_iso }}" required></div>
 <div class="field"><label>Patient</label><div class="pn-static">{{ p.first_name }} {{ p.last_name }}</div></div>
-<div class="field"><label for="pn-rd">Recall date</label><input id="pn-rd" type="date" name="recall_date" value="{{ draft.recall_date or '' if draft else '' }}" min="{{ today_iso }}"></div>
-<div class="field"><label for="pn-rr">Recall reason</label><input id="pn-rr" name="recall_reason" maxlength="200" value="{{ draft.recall_reason if draft else '' }}" placeholder="e.g. Braces adjustment, cleaning"></div>
 {% if current_user.role != 'dentist' %}<div class="field"><label for="pn-dn">Dentist</label><select id="pn-dn" name="dentist_id" required><option value="">Choose…</option>{% for d in all_dentists %}<option value="{{ d.id }}" {% if (draft and draft.dentist_id == d.id) or (not draft and last_visit and last_visit.dentist_id == d.id) %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>{% endif %}
 <div class="field"><label for="pn-br">Branch</label><select id="pn-br" name="branch_id">{% for b in note_branches %}<option value="{{ b.id }}" {% if (draft and draft.branch_id == b.id) or (not draft and default_branch == b.id) %}selected{% endif %}>{{ b.name }}</option>{% endfor %}</select></div>
 </div>
+{% set rcs = (draft.recalls if draft and draft.recalls else [{'date': '', 'reason': ''}]) %}
+<div class="pay-box pn-recalls" data-pn-recalls><datalist id="pn-rc-list"></datalist>
+{% for rc in rcs %}<div class="pn-recall-row" data-pn-recall><div class="field"><label>Recall date</label><input type="date" name="recall_date" value="{{ rc.date or '' }}" min="{{ today_iso }}"></div>
+<div class="field"><label>Recall for (procedure or reason)</label><input name="recall_reason" maxlength="200" value="{{ rc.reason or '' }}" list="pn-rc-list" placeholder="e.g. Crown check, cleaning, braces adjustment"></div>
+<button type="button" class="btn btn-secondary btn-sm" data-pn-recall-del aria-label="Remove this recall" title="Remove this recall">✕</button></div>{% endfor %}
+<button type="button" class="btn btn-secondary btn-sm" data-pn-recall-add>+ Add another recall</button> <small class="muted">One follow-up is made for each recall, on its date.</small></div>
 <div class="pay-box"><div class="table-wrap"><table class="pn-lines-tbl"><thead><tr><th>Service / procedure</th><th>Teeth</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Sub total</th><th class="num">Discount (%)</th><th class="num">Net total</th><th></th></tr></thead>
 <tbody data-pn-lines>{% if draft and draft.lines %}{% for ln in draft.lines %}{{ pn_line(ln) }}{% endfor %}{% else %}{{ pn_line() }}{% endif %}</tbody></table></div>
 <button type="button" class="btn btn-ghost btn-sm" data-pn-add>+ Add service</button>

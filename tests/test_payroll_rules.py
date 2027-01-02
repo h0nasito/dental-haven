@@ -242,6 +242,17 @@ class TestMonthlySalary(Base):
         daily = 2000000 * 12 / 313
         self.assertEqual(r["absent_days"], 1)                                      # Friday only; Sunday isn't a workday
         self.assertEqual(r["basic_pay_cents"], round(1000000 - daily))             # ₱10,000 less one day (₱766.77)
+        # Friday marked "Clinic closed" on the clinic calendar (own branch): no absence, no deduction
+        from app.util import now_str
+        mal, gui = self.branch("malolos"), self.branch("guiguinto")
+        ev = self.conn.insert("clinic_events", {"title": "Closed (test)", "kind": "closure", "starts_on": "2026-11-06", "ends_on": "2026-11-06",
+                                                "branch_id": mal, "created_at": now_str()})
+        r = staff_monthly_pay(self.conn, recs, 2000000, "2026-11-02", "2026-11-07", holiday_pay=False, branch_id=mal)
+        self.assertEqual((r["absent_days"], r["basic_pay_cents"]), (0, 1000000))
+        r = staff_monthly_pay(self.conn, recs, 2000000, "2026-11-02", "2026-11-07", holiday_pay=False, branch_id=gui)   # another branch's closure
+        self.assertEqual(r["absent_days"], 1)
+        self.conn.execute("UPDATE clinic_events SET branch_id = NULL WHERE id = ?", (ev,))                              # all branches
+        self.assertEqual(staff_monthly_pay(self.conn, recs, 2000000, "2026-11-02", "2026-11-07", holiday_pay=False, branch_id=gui)["absent_days"], 0)
 
     def test_compensation_without_amount_refused(self):
         from app.util import now_str

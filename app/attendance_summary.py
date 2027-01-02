@@ -1,6 +1,7 @@
 """Absences and leave taken per employee, for a period (Employees list, HR and super admin only).
 
-Absence (the payroll rule): a Monday–Saturday workday that isn't a holiday, up to today, with no worked record (time in
+Absence: a Monday–Saturday workday that isn't a holiday or a "Clinic closed" day on the clinic calendar (for all
+branches or the employee's branch), up to yesterday (today isn't over yet), with no worked record (time in
 and out), no excused record and no approved leave, counted from the employee's first time record (there is no hire
 date). Dentists work by schedule, so their absences aren't counted. Leave taken: approved leave days in the period
 (Sundays not counted; a half day counts 0.5)."""
@@ -23,8 +24,15 @@ def summary(conn, emp_ids: list[int], start: date, end: date) -> dict[int, dict]
     if not emp_ids:
         return {}
     marks = ",".join("?" * len(emp_ids))
-    last = min(end, today())
+    last = min(end, today() - timedelta(days=1))
     holidays = {h["day"] for h in conn.all("SELECT day FROM holidays WHERE day BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))}
+    closed: dict = {}                    # branch_id (None = all branches) -> closed days from the clinic calendar
+    for ev in conn.all("SELECT starts_on, ends_on, branch_id FROM clinic_events WHERE kind = 'closure' AND deleted_at IS NULL "
+                       "AND starts_on <= ? AND ends_on >= ?", (end.isoformat(), start.isoformat())):
+        a, b = parse_date(ev["starts_on"]), parse_date(ev["ends_on"])
+        if a and b:
+            closed.setdefault(ev["branch_id"], set()).update(d.isoformat() for d in _days(max(a, start), min(b, end)))
+    home = {r["id"]: r["primary_branch_id"] for r in conn.all(f"SELECT id, primary_branch_id FROM employees WHERE id IN ({marks})", emp_ids)}
     first = {r["employee_id"]: r["d"] for r in conn.all(f"SELECT employee_id, MIN(work_date) AS d FROM time_records WHERE employee_id IN ({marks}) "
                                                           "GROUP BY employee_id", emp_ids)}
     present: dict[int, set] = {}
@@ -65,7 +73,8 @@ def summary(conn, emp_ids: list[int], start: date, end: date) -> dict[int, dict]
         absent, dates = None, []
         if eid not in dentists and eid in first and first[eid] <= last.isoformat():
             a = max(start, parse_date(first[eid]))
-            dates = [d.isoformat() for d in _days(a, last) if d.weekday() != 6 and d.isoformat() not in holidays
+            shut = closed.get(None, set()) | closed.get(home.get(eid), set())
+            dates = [d.isoformat() for d in _days(a, last) if d.weekday() != 6 and d.isoformat() not in holidays and d.isoformat() not in shut
                      and d.isoformat() not in present.get(eid, set()) and d.isoformat() not in on_leave.get(eid, set())]
             absent = len(dates)
         out[eid] = {"absent": absent, "absent_dates": dates, "leave_days": leave_days.get(eid, 0), "leave_count": leave_count.get(eid, 0),

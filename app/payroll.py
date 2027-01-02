@@ -161,9 +161,26 @@ def staff_daily_pay(conn, recs, rate_cents: int, start: str, end: str, holiday_p
 MONTHLY_WORK_DAYS = 313      # clinic rule: 6-day work weeks; daily equivalent of a monthly salary = monthly x 12 / 313
 
 
-def staff_monthly_pay(conn, recs, monthly_cents: int, start: str, end: str, holiday_pay: bool = True) -> dict:
+def clinic_closed_days(conn, start: str, end: str, branch_id=None) -> set:
+    """Days marked "Clinic closed" on the clinic calendar, for all branches or for this branch."""
+    from datetime import timedelta
+    out, s0, e0 = set(), parse_date(start), parse_date(end)
+    for ev in conn.all("SELECT starts_on, ends_on FROM clinic_events WHERE kind = 'closure' AND deleted_at IS NULL AND starts_on <= ? "
+                       "AND ends_on >= ? AND (branch_id IS NULL OR branch_id = ?)", (end, start, branch_id)):
+        a, b = parse_date(ev["starts_on"]), parse_date(ev["ends_on"])
+        if not (a and b and s0 and e0):
+            continue
+        d = max(a, s0)
+        while d <= min(b, e0):
+            out.add(d.isoformat())
+            d += timedelta(days=1)
+    return out
+
+
+def staff_monthly_pay(conn, recs, monthly_cents: int, start: str, end: str, holiday_pay: bool = True, branch_id=None) -> dict:
     """Monthly-salary staff, per cutoff (1st–15th / 16th–end): half the monthly salary, less unpaid absences at the daily
-    equivalent (monthly x 12 / 313). Workdays are Monday–Saturday except holidays; a day counts as present when worked
+    equivalent (monthly x 12 / 313). Workdays are Monday–Saturday except holidays and "Clinic closed" days on the clinic
+    calendar (all branches or the employee's branch: not an absence, no deduction); a day counts as present when worked
     (ok, corrected, exception or excused with time in and out) or excused without times (approved leave). Days after
     today aren't counted as absences yet. Approved overtime, holiday work and lates as for daily staff."""
     from datetime import timedelta
@@ -172,11 +189,12 @@ def staff_monthly_pay(conn, recs, monthly_cents: int, start: str, end: str, holi
     present = {r["work_date"] for r in recs if (r["time_in"] and r["time_out"] and r["status"] in COUNTED)
                or (r["status"] == "excused" and not r["time_in"])}
     worked = {r["work_date"] for r in recs if r["time_in"] and r["time_out"] and r["status"] in COUNTED}
+    closed = clinic_closed_days(conn, start, end, branch_id)
     d, last = parse_date(start), min(parse_date(end), today())
     absent = 0
     while d <= last:
         iso = d.isoformat()
-        if d.weekday() != 6 and iso not in holidays and iso not in present:
+        if d.weekday() != 6 and iso not in holidays and iso not in closed and iso not in present:
             absent += 1
         d += timedelta(days=1)
     basic = max(0, round(monthly_cents / 2 - absent * daily))
@@ -255,7 +273,8 @@ def build_lines(conn, period) -> list[dict]:
             estimate, late = round(rate / 2), 0
         elif rate is not None and basis == "monthly":
             extra = staff_monthly_pay(conn, recs, rate, period["start_date"], period["end_date"],
-                                      holiday_pay=bool(e["holiday_pay"]) if "holiday_pay" in e.keys() else True)
+                                      holiday_pay=bool(e["holiday_pay"]) if "holiday_pay" in e.keys() else True,
+                                      branch_id=e["primary_branch_id"] if "primary_branch_id" in e.keys() else None)
             estimate = extra.pop("estimate_cents")
             late = extra.pop("late_minutes")
             extra.pop("absent_days")

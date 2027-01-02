@@ -545,3 +545,26 @@ class TestVisitNoteLabCase(Base):
         n = self.conn.scalar("SELECT COUNT(*) FROM lab_cases")
         self._post(front, visit_date="2025-06-06", lab_add="1", lab_lab_id=str(lab), lab_case_type="Crown")
         self.assertEqual(self.conn.scalar("SELECT COUNT(*) FROM lab_cases"), n)
+
+
+class TestVisitNoteRecalls(TestVisitNote):
+    def test_several_recalls_each_make_a_followup(self):
+        admin = self.login("admin")
+        self.conn.execute("UPDATE appointments SET status = 'cancelled' WHERE patient_id = ?", (self.pid,))
+        self.assertIn("+ Add another recall", admin.get(f"/staff/patients/{self.pid}?tab=notes").data.decode())
+        r = self._post(admin, visit_date="2025-06-11", create_bill="", recall_date=["2025-12-11", "2025-07-11", ""],
+                       recall_reason=["Cleaning", "Crown check", ""])
+        self.assertEqual(r.status_code, 302)
+        v = self.q("SELECT * FROM visit_notes WHERE patient_id = ? AND status = 'saved' AND visit_date = '2025-06-11'", (self.pid,))
+        self.assertEqual((v["recall_date"], v["recall_reason"]), ("2025-07-11", "Crown check"))      # the earliest first
+        fus = self.conn.all(f"SELECT title, substr(due_at, 1, 10) AS d, status FROM follow_ups WHERE id IN ({v['recall_followup_ids']}) ORDER BY due_at")
+        self.assertEqual([(f["title"], f["d"]) for f in fus], [("Recall: Crown check", "2025-07-11"), ("Recall: Cleaning", "2025-12-11")])
+        page = admin.get(f"/staff/patients/{self.pid}?tab=notes").data.decode()
+        self.assertIn("Recall Jul 11, 2025 · Crown check", page)
+        self.assertIn("Recall Dec 11, 2025 · Cleaning", page)
+        # a recall before the visit is refused
+        self._post(admin, visit_date="2025-06-12", create_bill="", recall_date=["2025-09-12", "2025-05-01"], recall_reason=["Cleaning", "Crown check"])
+        self.assertIsNone(self.q("SELECT id FROM visit_notes WHERE patient_id = ? AND status = 'saved' AND visit_date = '2025-06-12'", (self.pid,)))
+        # cancelling the visit cancels both recalls
+        admin.post(f"/staff/patients/{self.pid}/visit-notes/{v['id']}/cancel", data={"reason": "Wrong patient"})
+        self.assertEqual({f["status"] for f in self.conn.all(f"SELECT status FROM follow_ups WHERE id IN ({v['recall_followup_ids']})")}, {"cancelled"})

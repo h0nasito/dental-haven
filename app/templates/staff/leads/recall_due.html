@@ -1,0 +1,25 @@
+{% extends "staff/layout.html" %}
+{% from "macros.html" import empty %}
+{% block page_title %}Due for recall{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Due for recall</h1><p>Patients not seen for more than {{ months }} months (last visit before {{ cutoff|date }}) with nothing planned: no upcoming appointment, no open follow-up and no recall date ahead.</p></div></div>
+<div class="tabs"><a href="{{ url_for('leads.followups', view='due') }}">Due &amp; overdue</a><a href="{{ url_for('leads.followups', view='upcoming') }}">Upcoming</a><a href="{{ url_for('leads.followups', view='done') }}">Completed</a><a class="active" href="{{ url_for('leads.recall_due_list') }}">Due for recall</a><a href="{{ url_for('leads.followup_results') }}">Results: booked or not</a></div>
+<form class="toolbar" method="get">
+<div class="field"><label for="rd-m">Last visit more than</label><select id="rd-m" name="months">{% for m in months_opts %}<option value="{{ m }}" {{ 'selected' if m == months }}>{{ m }} months ago</option>{% endfor %}</select></div>
+{% if branch_opts|length > 1 %}<div class="field"><label for="rd-b">Branch of last visit</label><select id="rd-b" name="branch"><option value="">All</option>{% for b in branch_opts %}<option value="{{ b.id }}" {{ 'selected' if branch == b.id }}>{{ b.name }}</option>{% endfor %}</select></div>{% endif %}
+<button class="btn btn-secondary">Show</button></form>
+{% set can_make = current_user.can('followups.manage') and rows %}
+{% if can_make %}<form method="post" data-bulk>{{ csrf() }}<input type="hidden" name="months" value="{{ months }}">{% if branch %}<input type="hidden" name="branch" value="{{ branch }}">{% endif %}
+<div class="toolbar"><div class="field"><label for="rd-a">Assign to</label><select id="rd-a" name="assignee_id"><option value="">Unassigned</option>{% for u in staff %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select></div>
+<button class="btn" data-confirm="Create a recall follow-up (due today) for each ticked patient?">Create recall follow-ups for ticked</button> <span class="muted" data-check-count></span></div>{% endif %}
+<div class="card"><div class="card-head"><h2>{{ total }} patient{{ 's' if total != 1 }}</h2>{% if total > rows|length %}<small class="muted">showing the {{ rows|length }} most recent</small>{% endif %}</div><div class="table-wrap"><table>
+<thead><tr>{% if can_make %}<th><input type="checkbox" aria-label="Tick all" data-check-group></th>{% endif %}<th>Patient</th><th>Last visit</th><th>Last procedure</th><th>Branch</th><th class="num">Visits</th></tr></thead><tbody>
+{% for r in rows %}<tr>{% if can_make %}<td><input type="checkbox" name="ids" value="{{ r.id }}" data-check aria-label="Tick {{ r.last_name }}, {{ r.first_name }}"></td>{% endif %}
+<td><a href="{{ url_for('patients.detail', patient_id=r.id) }}"><strong>{{ r.last_name }}, {{ r.first_name }}</strong></a>{% if r.alert_flag %} ⚠{% endif %}</td>
+<td>{{ r.last_visit|date }}<br><small class="muted">{{ r.months }} months ago</small></td>
+<td>{{ r.last_service or '—' }}</td><td>{{ bnames.get(r.branch_id, '—') }}</td><td class="num">{{ r.visits }}</td></tr>
+{% else %}<tr><td colspan="6">{{ empty('Nobody to recall', ' Every patient seen before this date already has an appointment, a follow-up or a recall date.') }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="hint">A <strong>visit</strong> is a completed appointment, a saved progress note or a recorded procedure (including visits imported from MyMedsPH). Patients who opted out of all messages are left out. Creating follow-ups sends nothing: it adds a "Recall / cleaning due" task for each ticked patient, which closes by itself when the patient books. Once a patient has a follow-up, they drop off this list.</p></div>
+{% if can_make %}</form>{% endif %}
+{% endblock %}

@@ -2167,3 +2167,31 @@ document.querySelectorAll('[data-tick-all]').forEach(function (b) {
   if (!sel) return;
   sel.addEventListener('change', function () { document.querySelectorAll('[data-ab-custom]').forEach(function (el) { el.hidden = sel.value !== 'custom'; }); });
 })();
+
+/* Progress note: several recalls, each for a procedure or reason (one follow-up per recall) */
+(function () {
+  document.querySelectorAll('[data-pn-recalls]').forEach(function (box) {
+    var add = box.querySelector('[data-pn-recall-add]'), list = box.querySelector('datalist');
+    function rows() { return box.querySelectorAll('[data-pn-recall]'); }
+    function wire(row) {
+      row.querySelector('[data-pn-recall-del]').addEventListener('click', function () {
+        if (rows().length > 1) { row.remove(); } else { row.querySelectorAll('input').forEach(function (i) { i.value = ''; }); }
+      });
+    }
+    rows().forEach(wire);
+    add.addEventListener('click', function () {
+      var last = rows()[rows().length - 1], row = last.cloneNode(true);
+      row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+      last.after(row); wire(row); row.querySelector('input').focus();
+    });
+    box.addEventListener('focusin', function (e) {   // suggest the procedures typed in this note
+      if (e.target.name !== 'recall_reason' || !list) return;
+      var form = box.closest('form'), seen = {};
+      list.innerHTML = '';
+      form.querySelectorAll('[name=line_desc]').forEach(function (i) {
+        var v = (i.value || '').trim();
+        if (v && !seen[v]) { seen[v] = 1; var o = document.createElement('option'); o.value = v; list.appendChild(o); }
+      });
+    });
+  });
+})();

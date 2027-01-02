@@ -10,8 +10,8 @@ from ..auth import require
 from ..db import get_db
 from ..messaging import (ALLOWED_PLACEHOLDERS, CHANNELS, appointment_values, channel_allowed, get_provider, render,
                          schedule_appointment_reminders)
-from ..permissions import branch_filter, can_see_patient
-from ..util import clean, fmt_dt, now, now_str, parse_dt, to_int, today
+from ..permissions import branch_filter, can_see_patient, patient_scope
+from ..util import clean, fmt_dt, now, now_str, parse_date, parse_dt, to_int, today
 from .common import date_range_args, branches_for_user, followup_scope, paginate, services
 
 bp = Blueprint("leads", __name__, url_prefix="/staff")
@@ -539,6 +539,87 @@ def auto_close_booked(conn, patient_id=None) -> int:
         audit.record("followup_auto_closed", "follow_up", r["id"], f"Follow-up closed: visit booked for {when}", branch_id=r["branch_id"])
         n += 1
     return n
+
+
+RECALL_MONTHS = (3, 6, 9, 12, 18, 24, 36)
+
+
+def recall_due(conn, user, months: int = 6, branch: int | None = None, limit: int = 500):
+    """Patients whose last visit is more than `months` months ago and who have nothing planned: no upcoming
+    appointment, no open follow-up, and no recall date still ahead in a progress note. A visit is a completed
+    appointment, a saved progress note or a procedure (this includes visits imported from MyMedsPH)."""
+    cutoff = (today() - timedelta(days=round(months * 30.44))).isoformat()
+    pf, pp = patient_scope(user, "p")
+    where, args = [pf, "p.deleted_at IS NULL", "COALESCE(p.active, 1) = 1", "COALESCE(p.opt_out_all, 0) = 0"], list(pp)
+    if user.role == "dentist":
+        where.append("p.id IN (SELECT patient_id FROM patient_assignments WHERE dentist_id = ?)")
+        args.append(user.id)
+    sql = f"""
+    WITH v AS (
+      SELECT patient_id, substr(start_at, 1, 10) AS d, branch_id, service_id, NULL AS descr FROM appointments WHERE status = 'completed'
+      UNION ALL SELECT patient_id, visit_date, branch_id, NULL, NULL FROM visit_notes WHERE status = 'saved' AND cancelled_at IS NULL
+      UNION ALL SELECT patient_id, substr(performed_at, 1, 10), branch_id, service_id, description FROM procedures WHERE status = 'completed'
+    ), last AS (SELECT patient_id, MAX(d) AS last_visit, COUNT(DISTINCT d) AS visits FROM v WHERE d IS NOT NULL GROUP BY patient_id)
+    SELECT p.id, p.first_name, p.last_name, p.alert_flag, p.preferred_branch_id, last.last_visit, last.visits,
+      (SELECT v2.branch_id FROM v v2 WHERE v2.patient_id = p.id AND v2.d = last.last_visit AND v2.branch_id IS NOT NULL LIMIT 1) AS last_branch_id,
+      (SELECT COALESCE(s.name, substr(v3.descr, 1, instr(v3.descr || char(10), char(10)) - 1)) FROM v v3 LEFT JOIN services s ON s.id = v3.service_id
+        WHERE v3.patient_id = p.id AND v3.d = last.last_visit AND (s.name IS NOT NULL OR v3.descr IS NOT NULL) LIMIT 1) AS last_service
+    FROM patients p JOIN last ON last.patient_id = p.id
+    WHERE {' AND '.join(where)} AND last.last_visit < ?
+      AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.id AND a.status IN ('requested', 'confirmed') AND a.start_at >= ?)
+      AND NOT EXISTS (SELECT 1 FROM follow_ups f WHERE f.patient_id = p.id AND f.status = 'open')
+      AND NOT EXISTS (SELECT 1 FROM visit_notes n WHERE n.patient_id = p.id AND n.cancelled_at IS NULL AND (n.recall_date >= ?
+            OR EXISTS (SELECT 1 FROM json_each(CASE WHEN n.recalls_json != '' THEN n.recalls_json ELSE '[]' END) j
+                       WHERE json_extract(j.value, '$.date') >= ?)))
+    ORDER BY last.last_visit DESC"""
+    rows = [dict(r) for r in conn.all(sql, [*args, cutoff, now_str(), today().isoformat(), today().isoformat()])]
+    allowed = None if user.is_super_admin else set(user.branch_ids)
+    out = []
+    for r in rows:
+        r["branch_id"] = r["last_branch_id"] or r["preferred_branch_id"]
+        if branch and r["branch_id"] != branch:
+            continue
+        if allowed is not None and r["branch_id"] and r["branch_id"] not in allowed and user.role != "dentist":
+            continue
+        r["months"] = (today() - parse_date(r["last_visit"])).days // 30
+        out.append(r)
+    return out[:limit], len(out), cutoff
+
+
+@bp.route("/followups/recall-due", methods=["GET", "POST"])
+@require("followups.view")
+def recall_due_list():
+    conn = get_db()
+    months = to_int(request.values.get("months")) or 6
+    if months not in RECALL_MONTHS:
+        months = 6
+    branch = to_int(request.values.get("branch"))
+    if request.method == "POST":
+        if not g.user.can("followups.manage"):
+            abort(403)
+        ids = {to_int(x) for x in request.form.getlist("ids")} - {None}
+        rows, _, _ = recall_due(conn, g.user, months, branch, limit=100000)
+        pick = [r for r in rows if r["id"] in ids]
+        assignee = to_int(request.form.get("assignee_id"))
+        due = fmt_dt(now().replace(hour=10, minute=0, second=0, microsecond=0))
+        made = 0
+        with conn.transaction():
+            for r in pick:
+                if not r["branch_id"]:
+                    continue
+                fid = conn.insert("follow_ups", {"branch_id": r["branch_id"], "patient_id": r["id"], "kind": "recall",
+                                                 "title": "Recall: no visit since " + parse_date(r["last_visit"]).strftime("%b %-d, %Y"),
+                                                 "due_at": due, "status": "open", "assignee_id": assignee, "notes": "",
+                                                 "created_at": now_str(), "created_by": g.user.id})
+                audit.record("followup_created", "follow_up", fid, "Recall follow-up from the due-for-recall list", branch_id=r["branch_id"])
+                made += 1
+        flash(f"{made} recall follow-up{'s' if made != 1 else ''} created. They are in Follow-ups under Due & overdue; "
+              "they close by themselves when the patient books." if made else "Tick at least one patient.", "success" if made else "error")
+        return redirect(url_for("leads.recall_due_list", months=months, branch=branch or None))
+    rows, total, cutoff = recall_due(conn, g.user, months, branch)
+    bnames = {b["id"]: b["name"] for b in conn.all("SELECT id, name FROM branches")}
+    return render_template("staff/leads/recall_due.html", rows=rows, total=total, months=months, months_opts=RECALL_MONTHS,
+                           cutoff=cutoff, branch=branch, bnames=bnames, branch_opts=branches_for_user(g.user), staff=_staff_options())
 
 
 @bp.route("/followups/results")

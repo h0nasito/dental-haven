@@ -1,6 +1,8 @@
 """Patient profiles, medical/dental history, clinical notes, procedures, treatment plans and documents."""
 from __future__ import annotations
 
+import json
+
 import re
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, jsonify, send_file, url_for
@@ -420,11 +422,14 @@ def progress_groups(conn, patient_id, procedures, notes):
             by_visit[d["visit_note_id"]] = by_visit.get(d["visit_note_id"], 0) + d["n"]
         else:
             docs[d["day"]] = docs.get(d["day"], 0) + d["n"]
-    for vn in conn.all("SELECT v.id, v.visit_date, v.recall_date, v.recall_reason, v.signature_name, v.invoice_id, u.name AS dentist, "
+    for vn in conn.all("SELECT v.id, v.visit_date, v.recall_date, v.recall_reason, v.recalls_json, v.signature_name, v.invoice_id, u.name AS dentist, "
                        "b.name AS branch, cu.name AS made_by FROM visit_notes v LEFT JOIN users u ON u.id = v.dentist_id "
                        "LEFT JOIN branches b ON b.id = v.branch_id LEFT JOIN users cu ON cu.id = v.created_by "
                        "WHERE v.patient_id = ? AND v.status = 'saved' AND v.cancelled_at IS NULL", (patient_id,)):
         gr = grp(vn["visit_date"], vn["dentist"], vn["branch"] or "")
+        vn = dict(vn)
+        vn["recalls"] = json.loads(vn["recalls_json"]) if vn["recalls_json"] else (
+            [{"date": vn["recall_date"], "reason": vn["recall_reason"]}] if vn["recall_date"] else [])
         gr.setdefault("visits", []).append(vn)
         if vn["made_by"] and vn["made_by"] not in gr["made_by"]:
             gr["made_by"].insert(0, vn["made_by"])
@@ -561,6 +566,8 @@ def detail(patient_id):
         for d in ctx["drafts"]:
             d["lines"] = json.loads(d["lines_json"] or "[]")
             d["lab"] = json.loads(d["lab_json"]) if d.get("lab_json") else None
+            d["recalls"] = json.loads(d["recalls_json"]) if d.get("recalls_json") else (
+                [{"date": d["recall_date"], "reason": d["recall_reason"]}] if d.get("recall_date") or d.get("recall_reason") else [])
         want = to_int(request.args.get("draft"))
         ctx["draft"] = next((d for d in ctx["drafts"] if d["id"] == want), None)
         ctx["note_branches"] = branches_for_user(g.user)
@@ -1398,8 +1405,14 @@ def _visit_form():
             continue
         lines.append({"service_id": to_int(sid), "desc": clean(desc, 200), "tooth": clean(tooth, 60), "qty": clean(qty, 4),
                       "price": clean(unit, 20), "disc": clean(disc, 8)})
-    return {"visit_date": clean(f.get("visit_date"), 10), "recall_date": clean(f.get("recall_date"), 10),
-            "recall_reason": clean(f.get("recall_reason"), 200), "body": clean(f.get("body"), 8000),
+    recalls = []
+    for d, r in zip(f.getlist("recall_date"), f.getlist("recall_reason")):
+        d, r = clean(d, 10), clean(r, 200)
+        if (d or r) and {"date": d, "reason": r} not in recalls:     # a reason without a date is kept in a draft, skipped on save
+            recalls.append({"date": d, "reason": r})
+    recalls.sort(key=lambda x: x["date"] or "9999")
+    return {"visit_date": clean(f.get("visit_date"), 10), "recall_date": recalls[0]["date"] if recalls else "",
+            "recall_reason": recalls[0]["reason"] if recalls else "", "recalls": recalls, "body": clean(f.get("body"), 8000),
             "dentist_id": to_int(f.get("dentist_id")), "branch_id": to_int(f.get("branch_id")),
             "bill_disc": clean(f.get("bill_disc"), 12), "cashier_note": clean(f.get("cashier_note"), 300), "bill_disc_kind": "peso" if f.get("bill_disc_kind") == "peso" else "pct", "create_bill": 1 if f.get("create_bill") else 0, "lines": lines,
             "lab": {"lab_id": to_int(f.get("lab_lab_id")), "case_type": clean(f.get("lab_case_type"), 80), "units": clean(f.get("lab_units"), 3),
@@ -1716,7 +1729,8 @@ def _store_draft(conn, patient_id, v, draft_id=None):
     import json
     row = {"patient_id": patient_id, "branch_id": v["branch_id"], "dentist_id": v["dentist_id"],
            "visit_date": v["visit_date"] or today().isoformat(), "recall_date": v["recall_date"] or None,
-           "recall_reason": v["recall_reason"], "body": v["body"], "lines_json": json.dumps(v["lines"]),
+           "recall_reason": v["recall_reason"], "recalls_json": json.dumps(v["recalls"]) if v["recalls"] else "",
+           "body": v["body"], "lines_json": json.dumps(v["lines"]),
            "bill_discount_bp": (_bill_disc(v) or (0, 0))[0], "bill_discount_cents": (_bill_disc(v) or (0, 0))[1],
            "cashier_note": v["cashier_note"], "lab_json": json.dumps(v.get("lab")) if v.get("lab") else "",
            "create_bill": v["create_bill"], "status": "draft",
@@ -1755,9 +1769,18 @@ def visit_note(patient_id):
     visit = parse_date(v["visit_date"])
     if not visit or visit > today():
         return back_to_draft("Enter the visit date (not in the future).")
-    recall = parse_date(v["recall_date"]) if v["recall_date"] else None
-    if v["recall_date"] and (not recall or recall <= visit):
-        return back_to_draft("The recall date must be after the visit date.")
+    recalls = []
+    for rc in v["recalls"]:
+        if not rc["date"]:
+            continue
+        d = parse_date(rc["date"])
+        if not d:
+            return back_to_draft("Enter a valid recall date.")
+        if d <= visit:
+            return back_to_draft("Each recall date must be after the visit date.")
+        recalls.append((d, rc["reason"]))
+    recalls.sort()
+    recall = recalls[0][0] if recalls else None
     dentist_id = g.user.id if g.user.role == "dentist" else v["dentist_id"]
     if not dentist_id or not conn.one("SELECT id FROM users WHERE id = ? AND role = 'dentist'", (dentist_id,)):
         return back_to_draft("Choose the dentist who did the work.")
@@ -1812,7 +1835,9 @@ def visit_note(patient_id):
                 if t:
                     raw["xray_id"] = xray[0]
         row = {"patient_id": patient_id, "branch_id": branch_id, "dentist_id": dentist_id, "visit_date": visit.isoformat(),
-               "recall_date": recall.isoformat() if recall else None, "recall_reason": v["recall_reason"], "body": v["body"],
+               "recall_date": recall.isoformat() if recall else None, "recall_reason": recalls[0][1] if recalls else "",
+               "recalls_json": json.dumps([{"date": d.isoformat(), "reason": r} for d, r in recalls]) if len(recalls) > 1 else "",
+               "body": v["body"],
                "lines_json": json.dumps(v["lines"]), "bill_discount_bp": bill_bp, "bill_discount_cents": bill_cents, "cashier_note": v["cashier_note"], "create_bill": 1 if (make_bill or needs_bill) else 0,
                "status": "saved", "signature_name": sig_name, "updated_at": now_str()}
         if draft_id:
@@ -1841,11 +1866,15 @@ def visit_note(patient_id):
         if v["body"]:
             upd["note_id"] = conn.insert("clinical_notes", {"patient_id": patient_id, "author_id": g.user.id, "body": v["body"],
                                                             "created_at": now_str()})
-        if recall:
-            upd["followup_id"] = conn.insert("follow_ups", {
+        fu_ids = []
+        for d, r in recalls:
+            fu_ids.append(conn.insert("follow_ups", {
                 "branch_id": branch_id, "patient_id": patient_id, "kind": "recall",
-                "title": "Recall" + (f": {v['recall_reason']}" if v["recall_reason"] else ""), "due_at": recall.isoformat() + " 09:00",
-                "status": "open", "notes": "From progress note", "created_at": now_str(), "created_by": g.user.id})
+                "title": "Recall" + (f": {r}" if r else ""), "due_at": d.isoformat() + " 09:00",
+                "status": "open", "notes": "From progress note", "created_at": now_str(), "created_by": g.user.id}))
+        if fu_ids:
+            upd["followup_id"] = fu_ids[0]
+            upd["recall_followup_ids"] = ",".join(map(str, fu_ids))
         for stored, mime, size, original in saved_docs:
             conn.insert("patient_documents", {"patient_id": patient_id, "category": "clinical_photo", "clinical": 1, "original_name": original,
                                               "stored_name": stored, "mime": mime, "size_bytes": size, "uploaded_by": g.user.id,
@@ -1917,11 +1946,12 @@ def visit_note_cancel(patient_id, vid):
                 conn.execute("UPDATE xrays SET status = 'void', void_reason = ?, voided_by = ?, voided_at = ? WHERE id = ?",
                              (f"Progress note cancelled: {reason}"[:300], g.user.id, now_str(), xr["id"]))
         n = 0
-        if v["followup_id"]:
-            n = conn.execute("UPDATE follow_ups SET status = 'cancelled' WHERE id = ? AND status = 'open'", (v["followup_id"],)).rowcount
-        audit.record("visit_note_cancelled", "patient", patient_id, "Cancelled a progress note visit" + (" and its recall" if n else ""),
+        fids = {int(x) for x in (v["recall_followup_ids"] or "").split(",") if x.strip().isdigit()} | ({v["followup_id"]} if v["followup_id"] else set())
+        for fid in fids:
+            n += conn.execute("UPDATE follow_ups SET status = 'cancelled' WHERE id = ? AND status = 'open'", (fid,)).rowcount
+        audit.record("visit_note_cancelled", "patient", patient_id, "Cancelled a progress note visit" + (f" and its recall{'s' if n > 1 else ''}" if n else ""),
                      {"visit_note_id": vid, "reason": reason, "recall_cancelled": bool(n)}, branch_id=v["branch_id"])
-    flash("Visit cancelled." + (" Its recall reminder was cancelled too." if n else "")
+    flash("Visit cancelled." + ((" Its recall reminders were cancelled too." if n > 1 else " Its recall reminder was cancelled too.") if n else "")
           + (f" X-ray {xr_kept} has payments, so it was kept: void it in the X-ray section if needed." if xr_kept else ""), "success")
     return redirect(url_for("patients.detail", patient_id=patient_id, tab="notes"))
 
