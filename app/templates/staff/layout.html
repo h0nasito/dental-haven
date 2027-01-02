@@ -129,10 +129,11 @@
       {% call section('Cases') %}
         {{ nav('labs.index', 'Branch cases', 'labs.') }}
         {% if nav_lab_works %}{{ nav('lab_works.works', 'Outside clinic works', 'lab_works.work') }}{{ nav('lab_works.clients', 'Partner clinics', 'lab_works.clients') }}{% endif %}
-        {{ nav('lab_design.index', 'Outsourced design', 'lab_design.') }}
+        {{ nav('lab_design.index', 'Outsourced design', 'lab_design.index') }}
       {% endcall %}
       {% call section('Services & prices') %}
         {{ nav('lab_works.services', 'Lab services', 'lab_works.services') }}{{ nav('lab_works.prices', 'Lab price list', 'lab_works.prices') }}
+        {% if current_user.is_super_admin or current_user.can('lab.billing') %}{{ nav('lab_design.designers', 'Designer prices & rush fees', 'lab_design.designers') }}{% endif %}
       {% endcall %}
       {% call section('Billing & reports') %}
         {% if nav_lab_billing %}{{ nav('lab_works.invoices', 'Lab invoices & receipts', 'lab_works.invoice') }}{{ nav('lab_expenses.index', 'Lab expenses', 'lab_expenses.') }}{{ nav('lab_works.lab_report', 'Lab works report', 'lab_works.lab_report') }}{{ nav('lab_works.collections', 'Lab collection report', 'lab_works.collections') }}{{ nav('lab_works.financial', 'Lab financial report', 'lab_works.financial') }}{% endif %}

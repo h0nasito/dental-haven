@@ -3,7 +3,7 @@
 {% block page_title %}Designers & prices{% endblock %}
 {% block content %}
 <p><a href="{{ url_for('lab_design.index') }}">← Outsourced design</a></p>
-<div class="page-head"><div><h1>Designers &amp; prices</h1><p>Who you send cases to for design, and each designer's price list: price per unit for each kind of design, and the extra fee per rush case. The price fills in when a case is added and can still be changed on that case.</p></div></div>
+<div class="page-head"><div><h1>Designers, prices &amp; rush fees</h1><p>Who you send cases to for design, and each designer's price list: price per unit for each kind of design, and the extra fee per rush case. The price fills in when a case is added and can still be changed on that case.</p></div></div>
 {% for d in rows %}<div class="card" id="designer-{{ d.id }}" style="margin-bottom:1rem{% if not d.active %};opacity:.7{% endif %}">
 <div class="row between" style="flex-wrap:wrap;gap:.5rem"><div><h2 style="margin:0">{{ d.name }}{% if not d.active %} <span class="badge">Hidden</span>{% endif %}</h2>
 <small class="muted">{{ d.contact or 'No contact saved' }} · {{ d.jobs }} case{{ 's' if d.jobs != 1 }} · unpaid {{ d.unpaid|peso }}</small></div>
@@ -24,7 +24,7 @@
 </tbody></table></div>
 <p class="muted"><small>{% if not svc %}Type the prices from the designer's proposal. Rows left without a price are skipped.{% else %}Empty rows at the bottom add services. Untick “In use” to take a service off the list.{% endif %}</small></p>
 <button class="btn btn-primary btn-sm">Save price list</button></form></div>
-{% else %}<div class="card"><p class="empty">No designers yet.</p></div>{% endfor %}
+{% else %}<div class="card"><p class="empty">No designers yet. Add the designer below first: her price list (price per unit and rush fee for each kind of design) then appears here to fill in.</p></div>{% endfor %}
 <div class="card"><h2 style="margin-top:0">Add a designer</h2>
 <form method="post" class="form-grid">{{ csrf() }}
 {% if labs|length > 1 %}<div class="field"><label for="dv-l">Laboratory</label><select id="dv-l" name="lab_id">{% for l in labs %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select></div>{% endif %}

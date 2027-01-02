@@ -4,7 +4,7 @@
 {% block page_title %}Outsourced design{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Outsourced design</h1><p>Cases sent to an outside designer for the design only, paid per unit. When the design arrives, mark it delivered; then pay the designer with a payment voucher.</p></div>
-<div class="row" style="gap:.5rem">{% if can_pay %}<a class="btn btn-secondary btn-sm" href="{{ url_for('lab_design.designers') }}">Designers &amp; prices</a>{% endif %}
+<div class="row" style="gap:.5rem">{% if can_pay %}<a class="btn btn-secondary btn-sm" href="{{ url_for('lab_design.designers') }}">Designers, prices &amp; rush fees</a>{% endif %}
 <a class="btn btn-secondary btn-sm" href="{{ url_for('lab_design.index', format='csv', show=show, vendor=vendor_id or None, q=q or None, **{'from': start.isoformat() if start else None, 'to': end.isoformat() if end else None}) }}">CSV</a></div></div>
 {% set active = 'design' %}{% include "staff/lab_works/_nav.html" %}
 <div class="grid grid-3" style="margin-bottom:1rem">
